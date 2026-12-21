@@ -1,35 +1,45 @@
-version: '3.8'
-
 services:
-  # Central REST API Server
+  # Central REST API Server (bind to Tailscale IP in production)
   ozyshield-server:
     build:
       context: ./server
       dockerfile: Dockerfile
     container_name: ozyshield-server
     ports:
-      - "8080:8080"
+      - "${OZY_BIND_IP:-127.0.0.1}:8080:8080"
     environment:
-      - PORT=8080
-      - OPENAI_API_KEY=${OPENAI_API_KEY} # Optional: passes host's OpenAI key
-      - POSTGRES_USER=ozyshield
-      - POSTGRES_PASSWORD=ozysecurepass
-      - POSTGRES_DB=ozyshield
+      - OZY_PORT=8080
+      - OZY_ADMIN_EMAIL=${OZY_ADMIN_EMAIL}
+      - OZY_ADMIN_PASSWORD=${OZY_ADMIN_PASSWORD}
+      - OZY_JWT_SECRET=${OZY_JWT_SECRET}
+      - OZY_ENABLE_REGISTRATION=${OZY_ENABLE_REGISTRATION:-false}
+      - OZY_CORS_ORIGINS=${OZY_CORS_ORIGINS:-https://localhost,capacitor://localhost}
+      - AI_BASE_URL=${AI_BASE_URL:-}
+      - AI_API_KEY=${AI_API_KEY:-}
+      - AI_MODEL=${AI_MODEL:-}
+      - POSTGRES_USER=${POSTGRES_USER:-ozyshield}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      - POSTGRES_DB=${POSTGRES_DB:-ozyshield}
       - POSTGRES_HOST=ozyshield-db
+      - POSTGRES_SSLMODE=disable
     depends_on:
-      - ozyshield-db
+      ozyshield-db:
+        condition: service_healthy
     restart: always
 
-  # PostgreSQL database for production persistence
+  # PostgreSQL database for production persistence (internal network only, never exposed)
   ozyshield-db:
     image: postgres:15-alpine
     container_name: ozyshield-db
-    ports:
-      - "5432:5432"
     environment:
-      - POSTGRES_USER=ozyshield
-      - POSTGRES_PASSWORD=ozysecurepass
-      - POSTGRES_DB=ozyshield
+      - POSTGRES_USER=${POSTGRES_USER:-ozyshield}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      - POSTGRES_DB=${POSTGRES_DB:-ozyshield}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ozyshield} -d ${POSTGRES_DB:-ozyshield}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     volumes:
       - pgdata:/var/lib/postgresql/data
     restart: always
