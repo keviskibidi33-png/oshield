@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import { buildSignedApproval } from '../../lib/deviceKey'
+import { useI18n } from '../../contexts/I18nContext'
 
 const HIGH_RISK_ACTIONS = new Set(['systemd.restart', 'vm.start', 'vm.reboot'])
 
 export function ApprovalSheet({ incident, onCompleted }) {
+  const { t } = useI18n()
   const [totpCode, setTotpCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -13,10 +15,9 @@ export function ApprovalSheet({ incident, onCompleted }) {
   const actionId = incident?.proposed_action
   if (!actionId || incident?.manual_only) {
     return (
-      <div className="tonal-card p-4 border border-outline-variant/40 rounded-xl">
-        <p className="text-sm text-on-surface-variant">
-          Sin acción automática del catálogo. Sigue los pasos de revisión manual.
-        </p>
+      <div className="tonal-card p-4 rounded-xl flex items-center gap-3">
+        <span className="material-symbols-outlined text-on-surface-variant">fact_check</span>
+        <p className="text-sm text-on-surface-variant">{t('approval.manualOnly')}</p>
       </div>
     )
   }
@@ -27,7 +28,7 @@ export function ApprovalSheet({ incident, onCompleted }) {
     setError('')
     setStatusMsg('')
     if (requiresTotp && totpCode.trim().length !== 6) {
-      setError('Ingresa el código TOTP de 6 dígitos para acciones de riesgo alto.')
+      setError(t('approval.totpRequiredError'))
       return
     }
     setBusy(true)
@@ -42,10 +43,10 @@ export function ApprovalSheet({ incident, onCompleted }) {
         ...signed,
         totp_code: totpCode.trim(),
       })
-      setStatusMsg('Aprobación firmada y encolada para el agente.')
+      setStatusMsg(t('approval.approvedSuccess'))
       if (onCompleted) onCompleted('approved')
     } catch (e) {
-      setError(e.message || 'No se pudo aprobar la acción')
+      setError(e.message || t('common.error'))
     } finally {
       setBusy(false)
     }
@@ -56,10 +57,10 @@ export function ApprovalSheet({ incident, onCompleted }) {
     setBusy(true)
     try {
       await api.post(`/approvals/${incident.id}/reject`, {})
-      setStatusMsg('Remediación rechazada.')
+      setStatusMsg(t('approval.rejectedSuccess'))
       if (onCompleted) onCompleted('rejected')
     } catch (e) {
-      setError(e.message || 'No se pudo rechazar')
+      setError(e.message || t('common.error'))
     } finally {
       setBusy(false)
     }
@@ -67,59 +68,65 @@ export function ApprovalSheet({ incident, onCompleted }) {
 
   return (
     <div className="glass-card p-5 rounded-2xl border border-primary/30 space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <span className="text-xs uppercase tracking-wider text-primary font-semibold">
-            Acción propuesta
-          </span>
-          <h3 className="text-lg font-mono font-bold text-on-surface">{actionId}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center">
+            <span className="material-symbols-outlined text-primary text-[20px]">verified_user</span>
+          </div>
+          <div>
+            <span className="text-[11px] uppercase tracking-wider text-primary font-semibold block">
+              {t('approval.proposedAction')}
+            </span>
+            <h3 className="text-base md:text-lg font-mono font-bold text-on-surface">{actionId}</h3>
+          </div>
         </div>
-        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${requiresTotp ? 'bg-error/20 text-error' : 'bg-amber-500/20 text-amber-300'}`}>
-          {requiresTotp ? 'Riesgo Alto (Biometría + TOTP)' : 'Riesgo Medio (Biometría)'}
+        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${requiresTotp ? 'bg-error-container/40 text-error' : 'bg-tertiary-container/40 text-tertiary'}`}>
+          {requiresTotp ? t('approval.riskHigh') : t('approval.riskMedium')}
         </span>
       </div>
 
-      <div className="bg-surface-container-lowest rounded-lg p-3 font-mono text-xs text-on-surface-variant overflow-x-auto">
+      <div className="bg-surface-container-low border border-outline-variant rounded-lg p-3 font-mono text-xs text-on-surface overflow-x-auto">
         {JSON.stringify(incident.proposed_params || {}, null, 2)}
       </div>
 
       {requiresTotp && (
         <div>
           <label className="block text-xs text-on-surface-variant mb-1" htmlFor="totp-input">
-            Código TOTP (6 dígitos)
+            {t('approval.totpLabel')}
           </label>
           <input
             id="totp-input"
             type="text"
             inputMode="numeric"
+            autoComplete="one-time-code"
             maxLength={6}
             value={totpCode}
             onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
             placeholder="000000"
-            className="w-full px-3 py-2 rounded-lg bg-surface-container border border-outline-variant text-on-surface font-mono tracking-widest"
+            className="w-full px-3 py-2.5 rounded-lg bg-background border border-outline-variant text-on-surface font-mono text-center text-lg tracking-widest"
           />
         </div>
       )}
 
       {error && <p className="text-xs text-error font-medium">{error}</p>}
-      {statusMsg && <p className="text-xs text-emerald-400 font-medium">{statusMsg}</p>}
+      {statusMsg && <p className="text-xs text-success font-medium">{statusMsg}</p>}
 
       <div className="flex gap-3 pt-1">
         <button
           type="button"
           onClick={handleApprove}
           disabled={busy}
-          className="flex-1 py-2.5 px-4 rounded-xl bg-primary text-on-primary font-semibold text-sm disabled:opacity-50"
+          className="flex-1 min-h-[48px] py-2.5 px-4 rounded-xl bg-primary text-on-primary font-semibold text-sm disabled:opacity-50"
         >
-          {busy ? 'Firmando...' : 'Aprobar y Ejecutar'}
+          {busy ? t('approval.signing') : t('approval.approveBtn')}
         </button>
         <button
           type="button"
           onClick={handleReject}
           disabled={busy}
-          className="py-2.5 px-4 rounded-xl border border-outline-variant text-on-surface-variant text-sm disabled:opacity-50"
+          className="min-h-[48px] py-2.5 px-4 rounded-xl border border-outline-variant text-on-surface-variant text-sm disabled:opacity-50"
         >
-          Rechazar
+          {t('approval.rejectBtn')}
         </button>
       </div>
     </div>

@@ -5,8 +5,8 @@ export function Badge({ variant = 'default', children, className = '' }) {
     ok: 'bg-primary/15 text-primary border border-primary/30',
     acknowledged: 'bg-tertiary/15 text-tertiary border border-tertiary/30',
     resolved: 'bg-primary/15 text-primary border border-primary/30',
-    offline: 'bg-[#1e2022]/30 text-on-surface-variant border border-[#1e2022]/50',
-    default: 'bg-surface-container-high text-on-surface-variant border border-[#1e2022]/50',
+    offline: 'bg-surface-container-low text-on-surface-variant border border-outline-variant',
+    default: 'bg-surface-container text-on-surface-variant border border-outline-variant',
   }
 
   return (

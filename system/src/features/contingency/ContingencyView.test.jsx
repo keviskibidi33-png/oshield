@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { ContingencyView } from './ContingencyView'
+import { I18nProvider } from '../../contexts/I18nContext'
 import * as apiModule from '../../lib/api'
 
 describe('ContingencyView', () => {
@@ -11,7 +12,11 @@ describe('ContingencyView', () => {
       recent_alerts: [{ summary: 'VM 100 unreachable' }],
     })
 
-    render(<ContingencyView />)
+    render(
+      <I18nProvider>
+        <ContingencyView />
+      </I18nProvider>
+    )
     expect(await screen.findByText('status: stopped')).toBeInTheDocument()
     expect(screen.getByText('VM 100 unreachable')).toBeInTheDocument()
 

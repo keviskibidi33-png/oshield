@@ -74,7 +74,7 @@ async function tryRefresh() {
   return refreshPromise
 }
 
-async function request(method, path, body, retry = true) {
+async function request(method, path, body, retry = true, timeoutMs = 4000) {
   const token = getAccessToken()
   const headers = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
@@ -83,11 +83,11 @@ async function request(method, path, body, retry = true) {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  }, 4000)
+  }, timeoutMs)
 
   if (r.status === 401 && retry && path !== '/auth/login' && path !== '/auth/refresh') {
     const refreshed = await tryRefresh()
-    if (refreshed) return request(method, path, body, false)
+    if (refreshed) return request(method, path, body, false, timeoutMs)
   }
 
   if (!r.ok) {
@@ -106,10 +106,10 @@ async function request(method, path, body, retry = true) {
 }
 
 export const api = {
-  get: (path) => request('GET', path),
-  post: (path, body) => request('POST', path, body),
-  put: (path, body) => request('PUT', path, body),
-  del: (path) => request('DELETE', path),
+  get: (path, timeoutMs) => request('GET', path, undefined, true, timeoutMs),
+  post: (path, body, timeoutMs) => request('POST', path, body, true, timeoutMs),
+  put: (path, body, timeoutMs) => request('PUT', path, body, true, timeoutMs),
+  del: (path, timeoutMs) => request('DELETE', path, undefined, true, timeoutMs),
 }
 
 export async function checkServerHealth(timeoutMs = 4000) {

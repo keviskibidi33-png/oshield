@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { checkServerHealth, pveContingencyApi } from '../../lib/api'
 import { buildSignedApproval } from '../../lib/deviceKey'
+import { useI18n } from '../../contexts/I18nContext'
 
 export function ContingencyView({ onRecovered }) {
+  const { t } = useI18n()
   const [pveStatus, setPveStatus] = useState(null)
   const [totpCode, setTotpCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -16,7 +18,7 @@ export function ContingencyView({ onRecovered }) {
         const data = await pveContingencyApi.getStatus()
         if (active) setPveStatus(data)
       } catch (e) {
-        if (active) setError(e.message || 'No se pudo consultar break-glass en pve')
+        if (active) setError(e.message || t('common.connectionError'))
       }
     }
     load()
@@ -30,13 +32,18 @@ export function ContingencyView({ onRecovered }) {
       active = false
       clearInterval(timer)
     }
-  }, [onRecovered])
+  }, [onRecovered, t])
+
+  async function retryServer() {
+    const ok = await checkServerHealth(3000)
+    if (ok && onRecovered) onRecovered()
+  }
 
   async function triggerVMAction(actionId) {
     setError('')
     setMessage('')
     if (totpCode.trim().length !== 6) {
-      setError('Ingresa tu código TOTP de 6 dígitos.')
+      setError(t('approval.totpRequiredError'))
       return
     }
     setBusy(true)
@@ -51,33 +58,45 @@ export function ContingencyView({ onRecovered }) {
         ...signed,
         totp_code: totpCode.trim(),
       })
-      setMessage(res.output || `Acción ${actionId} enviada a pve`)
+      setMessage(res.output || actionId)
     } catch (e) {
-      setError(e.message || 'Error ejecutando acción en pve')
+      setError(e.message || t('common.error'))
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-background text-on-surface p-6 max-w-lg mx-auto space-y-5">
-      <div className="p-4 rounded-2xl bg-error/15 border border-error/40">
-        <h1 className="text-lg font-bold text-error">Modo Contingencia (pve)</h1>
-        <p className="text-xs text-on-surface-variant mt-1">
-          OzyShield / VM 100 no responde dentro del tailnet. Operando directamente contra el endpoint break-glass de pve (`100.86.96.123:8443`).
-        </p>
+    <div className="min-h-screen bg-background text-on-surface px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] max-w-lg mx-auto space-y-5">
+      <div className="p-4 rounded-2xl bg-error-container/30 border border-error/40 flex items-start gap-3">
+        <span className="material-symbols-outlined text-error mt-0.5">emergency_home</span>
+        <div className="flex-1">
+          <h1 className="text-lg font-bold text-error">{t('contingency.title')}</h1>
+          <p className="text-xs text-on-surface-variant mt-1">{t('contingency.subtitle')}</p>
+          <button
+            type="button"
+            onClick={retryServer}
+            className="mt-2.5 text-xs font-semibold text-primary hover:underline flex items-center gap-1"
+          >
+            <span className="material-symbols-outlined text-[15px]">refresh</span>
+            {t('common.retry')}
+          </button>
+        </div>
       </div>
 
-      <div className="glass-card p-4 rounded-2xl space-y-2">
-        <div className="text-xs uppercase text-on-surface-variant">Estado de VM 100</div>
-        <div className="font-mono text-base font-bold">
-          {pveStatus ? pveStatus.vm_100_status : 'Consultando pve...'}
+      <div className="tonal-card p-4 rounded-2xl space-y-2">
+        <div className="flex items-center gap-2 text-xs uppercase text-on-surface-variant font-semibold">
+          <span className="material-symbols-outlined text-[16px]">dns</span>
+          {t('contingency.vmStatusLabel')}
+        </div>
+        <div className="font-mono text-base font-bold text-on-surface">
+          {pveStatus ? pveStatus.vm_100_status : t('contingency.checking')}
         </div>
         {pveStatus?.recent_alerts?.length > 0 && (
           <div className="pt-2 space-y-1">
-            <div className="text-xs text-on-surface-variant">Últimos eventos en pve:</div>
+            <div className="text-xs text-on-surface-variant">{t('contingency.recentEvents')}</div>
             {pveStatus.recent_alerts.slice(0, 5).map((a, idx) => (
-              <div key={idx} className="text-xs font-mono bg-surface-container-lowest p-2 rounded">
+              <div key={idx} className="text-xs font-mono bg-surface-container-low p-2 rounded">
                 {a.summary}
               </div>
             ))}
@@ -85,40 +104,41 @@ export function ContingencyView({ onRecovered }) {
         )}
       </div>
 
-      <div className="glass-card p-4 rounded-2xl space-y-3">
+      <div className="tonal-card p-4 rounded-2xl space-y-3">
         <label className="block text-xs text-on-surface-variant" htmlFor="bg-totp">
-          Código TOTP (obligatorio para qm start / reboot 100)
+          {t('contingency.totpLabel')}
         </label>
         <input
           id="bg-totp"
           type="text"
           inputMode="numeric"
+          autoComplete="one-time-code"
           maxLength={6}
           value={totpCode}
           onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
           placeholder="000000"
-          className="w-full px-3 py-2 rounded-lg bg-surface-container border border-outline-variant font-mono tracking-widest"
+          className="w-full px-3 py-2.5 rounded-lg bg-background border border-outline-variant font-mono text-center text-lg tracking-widest text-on-surface"
         />
 
         {error && <p className="text-xs text-error">{error}</p>}
-        {message && <p className="text-xs text-emerald-400">{message}</p>}
+        {message && <p className="text-xs text-success">{message}</p>}
 
         <div className="flex gap-3">
           <button
             type="button"
             disabled={busy}
             onClick={() => triggerVMAction('vm.start')}
-            className="flex-1 py-2.5 px-4 rounded-xl bg-primary text-on-primary font-semibold text-sm disabled:opacity-50"
+            className="flex-1 min-h-[48px] py-2.5 px-4 rounded-xl bg-primary text-on-primary font-semibold text-sm disabled:opacity-50"
           >
-            Iniciar VM 100
+            {t('contingency.startVm')}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => triggerVMAction('vm.reboot')}
-            className="flex-1 py-2.5 px-4 rounded-xl border border-error/50 text-error font-semibold text-sm disabled:opacity-50"
+            className="flex-1 min-h-[48px] py-2.5 px-4 rounded-xl border border-error/50 text-error font-semibold text-sm disabled:opacity-50"
           >
-            Reiniciar VM 100
+            {t('contingency.rebootVm')}
           </button>
         </div>
       </div>
