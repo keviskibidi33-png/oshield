@@ -106,6 +106,10 @@ type Store interface {
 	UpsertNodeToken(ctx context.Context, rec NodeTokenRecord) error
 	ValidateAgentToken(ctx context.Context, tokenHash string) (string, bool)
 
+	// Heartbeat & Fingerprinted Incidents
+	TouchNodeHeartbeat(ctx context.Context, nodeID, version, mode string, allowlistJSON []byte) error
+	UpsertIncidentByFingerprint(ctx context.Context, inc Incident) (Incident, bool, error)
+
 	// Audit Log (append-only)
 	AppendAudit(ctx context.Context, entry AuditEntry) error
 	ListAuditLogs(ctx context.Context, limit int) ([]AuditEntry, error)
@@ -333,6 +337,50 @@ func (ms *MemoryStore) ValidateAgentToken(_ context.Context, tokenHash string) (
 		return "", false
 	}
 	return rec.NodeID, true
+}
+
+// TouchNodeHeartbeat updates a node's last_seen, version, mode and reported allowlist.
+func (ms *MemoryStore) TouchNodeHeartbeat(_ context.Context, nodeID, version, mode string, _ []byte) error {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	n, ok := ms.nodes[nodeID]
+	if !ok {
+		n = Node{NodeID: nodeID, Name: nodeID, Services: map[string]string{}}
+	}
+	n.LastSeen = time.Now().UTC()
+	if version != "" {
+		n.AgentVersion = version
+	}
+	if mode != "" {
+		n.Mode = mode
+	}
+	ms.nodes[nodeID] = n
+	return nil
+}
+
+// UpsertIncidentByFingerprint deduplicates active incidents sharing the same fingerprint.
+func (ms *MemoryStore) UpsertIncidentByFingerprint(_ context.Context, inc Incident) (Incident, bool, error) {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	if inc.ID == "" {
+		return inc, false, errors.New("incident ID cannot be empty")
+	}
+	if inc.Timestamp.IsZero() {
+		inc.Timestamp = time.Now().UTC()
+	}
+	if inc.Fingerprint != "" {
+		for i, existing := range ms.incidents {
+			if existing.Fingerprint == inc.Fingerprint && existing.Status != "resolved" && existing.Status != "annulled" {
+				if inc.ContextLogs != "" {
+					ms.incidents[i].ContextLogs = inc.ContextLogs
+				}
+				ms.incidents[i].LogLine = inc.LogLine
+				return ms.incidents[i], false, nil
+			}
+		}
+	}
+	ms.incidents = append([]Incident{inc}, ms.incidents...)
+	return inc, true, nil
 }
 
 // AppendAudit appends an immutable audit log entry.

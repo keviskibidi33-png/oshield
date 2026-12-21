@@ -1,0 +1,109 @@
+package api
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/ozyshield/ozyshield-server/internal/auth"
+	"github.com/ozyshield/ozyshield-server/internal/db"
+	"github.com/ozyshield/ozyshield-server/internal/engine"
+)
+
+// Heartbeat updates node liveness, agent version, mode, and reported allowlist.
+func (api *ServerAPI) Heartbeat(w http.ResponseWriter, r *http.Request) {
+	type HeartbeatPayload struct {
+		NodeID        string          `json:"node_id"`
+		AgentVersion  string          `json:"agent_version"`
+		UptimeSeconds int64           `json:"uptime_seconds"`
+		Mode          string          `json:"mode"`
+		AllowlistHash string          `json:"allowlist_hash"`
+		Allowlist     json.RawMessage `json:"allowlist,omitempty"`
+	}
+	var p HeartbeatPayload
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+
+	authNodeID, _ := auth.AgentNodeFromContext(r.Context())
+	if p.NodeID == "" {
+		p.NodeID = authNodeID
+	}
+	if p.NodeID == "" || (authNodeID != "" && p.NodeID != authNodeID) {
+		writeAPIError(w, http.StatusForbidden, "node_id mismatch")
+		return
+	}
+
+	if err := api.Store.TouchNodeHeartbeat(r.Context(), p.NodeID, p.AgentVersion, p.Mode, p.Allowlist); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to record heartbeat")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// ReportAgentIncident ingests a structured anomaly (docker, disk, pve, log) deduplicated by fingerprint.
+func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request) {
+	type AgentIncidentPayload struct {
+		NodeID      string    `json:"node_id"`
+		Kind        string    `json:"kind"`
+		Resource    string    `json:"resource"`
+		LogLine     string    `json:"log_line"`
+		ContextLogs string    `json:"context_logs"`
+		Service     string    `json:"service"`
+		Timestamp   time.Time `json:"timestamp"`
+	}
+	var p AgentIncidentPayload
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "invalid json payload")
+		return
+	}
+
+	authNodeID, _ := auth.AgentNodeFromContext(r.Context())
+	if p.NodeID == "" {
+		p.NodeID = authNodeID
+	}
+	if p.NodeID == "" || p.Kind == "" || p.LogLine == "" {
+		writeAPIError(w, http.StatusBadRequest, "missing node_id, kind, or log_line")
+		return
+	}
+	if authNodeID != "" && p.NodeID != authNodeID {
+		writeAPIError(w, http.StatusForbidden, "node_id mismatch")
+		return
+	}
+
+	fingerprint := p.NodeID + ":" + p.Kind + ":" + p.Resource
+	diag := engine.AnalyzeLog(p.LogLine, p.Service)
+
+	tok, _ := auth.RandomToken(6)
+	inc := db.Incident{
+		ID:          "inc_" + time.Now().UTC().Format("20060102150405") + "_" + strings.ToLower(tok),
+		NodeID:      p.NodeID,
+		Fingerprint: fingerprint,
+		Kind:        p.Kind,
+		Resource:    p.Resource,
+		LogLine:     p.LogLine,
+		ContextLogs: p.ContextLogs,
+		Service:     p.Service,
+		Diagnosis:   diag.Cause,
+		Remediation: diag.Steps,
+		Status:      "critical",
+		Timestamp:   p.Timestamp,
+	}
+
+	saved, created, err := api.Store.UpsertIncidentByFingerprint(r.Context(), inc)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to save incident")
+		return
+	}
+
+	statusCode := http.StatusOK
+	if created {
+		statusCode = http.StatusCreated
+		slog.Info("agent incident created", "incident_id", saved.ID, "node_id", p.NodeID, "kind", p.Kind)
+	}
+	writeJSON(w, statusCode, saved)
+}

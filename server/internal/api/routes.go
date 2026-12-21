@@ -35,6 +35,8 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	// 3. Agent-facing endpoints (per-node Bearer token)
 	mux.HandleFunc("POST /v1/discovery", chain(api.RegisterDiscovery, cors, maxBody, requireAgent))
 	mux.HandleFunc("POST /v1/telemetry", chain(api.IngestTelemetry, cors, maxBody, requireAgent))
+	mux.HandleFunc("POST /v1/agent/heartbeat", chain(api.Heartbeat, cors, maxBody, requireAgent))
+	mux.HandleFunc("POST /v1/agent/incidents", chain(api.ReportAgentIncident, cors, maxBody, requireAgent))
 
 	// 4. Dashboard / mobile app endpoints (authenticated users)
 	mux.HandleFunc("GET /v1/install.sh", chain(api.GetInstallScript, cors, requireOwner))

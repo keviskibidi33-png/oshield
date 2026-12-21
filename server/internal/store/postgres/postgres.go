@@ -316,6 +316,62 @@ func (s *Store) ValidateAgentToken(ctx context.Context, tokenHash string) (strin
 	return nodeID, err == nil && nodeID != ""
 }
 
+// TouchNodeHeartbeat updates a node's last_seen, version, mode and reported allowlist.
+func (s *Store) TouchNodeHeartbeat(ctx context.Context, nodeID, version, mode string, allowlistJSON []byte) error {
+	if len(allowlistJSON) == 0 {
+		allowlistJSON = []byte("{}")
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO nodes (node_id, name, agent_version, mode, allowlist, last_seen)
+		VALUES ($1, $1, $2, COALESCE(NULLIF($3, ''), 'dry_run'), $4::jsonb, NOW())
+		ON CONFLICT (node_id) DO UPDATE SET
+			agent_version = COALESCE(NULLIF(EXCLUDED.agent_version, ''), nodes.agent_version),
+			mode = COALESCE(NULLIF(EXCLUDED.mode, ''), nodes.mode),
+			allowlist = CASE WHEN EXCLUDED.allowlist = '{}'::jsonb THEN nodes.allowlist ELSE EXCLUDED.allowlist END,
+			last_seen = NOW()
+	`, nodeID, version, mode, string(allowlistJSON))
+	return err
+}
+
+// UpsertIncidentByFingerprint deduplicates active incidents sharing the same fingerprint.
+func (s *Store) UpsertIncidentByFingerprint(ctx context.Context, inc db.Incident) (db.Incident, bool, error) {
+	if inc.ID == "" {
+		return inc, false, errors.New("incident ID cannot be empty")
+	}
+	if inc.Timestamp.IsZero() {
+		inc.Timestamp = time.Now().UTC()
+	}
+	if inc.Kind == "" {
+		inc.Kind = "log"
+	}
+	if inc.Fingerprint != "" {
+		var existing db.Incident
+		var remJSON []byte
+		err := s.pool.QueryRow(ctx, `
+			UPDATE incidents
+			SET log_line = $2,
+			    context_logs = CASE WHEN $3 <> '' THEN $3 ELSE context_logs END,
+			    updated_at = NOW()
+			WHERE fingerprint = $1 AND status NOT IN ('resolved', 'annulled')
+			RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, status, attempt_count, assigned_team, created_at
+		`, inc.Fingerprint, inc.LogLine, inc.ContextLogs).Scan(
+			&existing.ID, &existing.NodeID, &existing.Fingerprint, &existing.Kind, &existing.Resource,
+			&existing.LogLine, &existing.ContextLogs, &existing.Service, &existing.Diagnosis,
+			&remJSON, &existing.Status, &existing.AttemptCount, &existing.AssignedTeam, &existing.Timestamp,
+		)
+		if err == nil {
+			_ = json.Unmarshal(remJSON, &existing.Remediation)
+			return existing, false, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return inc, false, err
+		}
+	}
+
+	created, err := s.AddIncident(inc)
+	return created, err == nil, err
+}
+
 // AppendAudit inserts an immutable audit log entry.
 func (s *Store) AppendAudit(ctx context.Context, entry db.AuditEntry) error {
 	detailsJSON, err := json.Marshal(entry.Details)

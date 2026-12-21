@@ -14,6 +14,7 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/config"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
+	"github.com/ozyshield/ozyshield-server/internal/monitor"
 	"github.com/ozyshield/ozyshield-server/internal/store/postgres"
 )
 
@@ -71,6 +72,9 @@ func main() {
 	serverAPI := api.NewServerAPI(store, cache, cfg)
 	mux := http.NewServeMux()
 	api.RegisterRoutes(mux, serverAPI)
+
+	offlineMon := monitor.NewOfflineMonitor(store)
+	go offlineMon.Run(ctx)
 
 	srv := &http.Server{
 		Addr:              ":" + port,

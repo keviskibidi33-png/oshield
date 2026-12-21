@@ -8,75 +8,76 @@ import (
 
 // Config holds the configuration settings for the agent.
 type Config struct {
-	ClientToken string   // Token identifying the client/company
-	NodeID      string   // Unique ID of the host machine
-	LogPaths    []string // Files to monitor
-	ServerURL   string   // Central OzyShield backend URL
+	ClientToken    string
+	NodeID         string
+	LogPaths       []string
+	ServerURL      string
+	Mode           string // "docker" or "pve"
+	AllowlistPath  string
+	DockerProxyURL string
+	DiskPaths      []string
+	AgentVersion   string
 }
 
 // LoadConfig merges configuration from environment variables and command line flags.
 func LoadConfig() *Config {
-	cfg := &Config{}
+	cfg := &Config{
+		AgentVersion: "0.2.0",
+	}
 
-	// Define command-line flags
 	tokenFlag := flag.String("token", "", "OzyShield Client Token")
 	nodeFlag := flag.String("node", "", "Unique Node ID")
 	pathsFlag := flag.String("paths", "", "Comma-separated list of log paths to monitor")
 	serverFlag := flag.String("server", "http://localhost:8080", "Central OzyShield server URL")
+	modeFlag := flag.String("mode", "docker", "Agent mode: docker or pve")
+	allowlistFlag := flag.String("allowlist", "/etc/ozyshield/allowlist.yaml", "Path to local allowlist.yaml")
+	dockerProxyFlag := flag.String("docker-proxy", "http://127.0.0.1:2375", "Read-only docker-socket-proxy URL")
 	flag.Parse()
 
-	// 1. Client Token priority: Env > Flag
-	cfg.ClientToken = os.Getenv("OZY_CLIENT_TOKEN")
-	if cfg.ClientToken == "" {
-		cfg.ClientToken = *tokenFlag
-	}
-
-	// 2. Node ID priority: Env > Flag > Hostname
-	cfg.NodeID = os.Getenv("OZY_NODE_ID")
+	cfg.ClientToken = getEnvOr("OZY_CLIENT_TOKEN", *tokenFlag)
+	cfg.NodeID = getEnvOr("OZY_NODE_ID", *nodeFlag)
 	if cfg.NodeID == "" {
-		cfg.NodeID = *nodeFlag
-	}
-	if cfg.NodeID == "" {
-		hostname, err := os.Hostname()
-		if err == nil {
+		if hostname, err := os.Hostname(); err == nil {
 			cfg.NodeID = hostname
 		} else {
 			cfg.NodeID = "unknown-node"
 		}
 	}
 
-	// 3. Log paths priority: Env > Flag > Default paths
-	pathsStr := os.Getenv("OZY_LOG_PATHS")
-	if pathsStr == "" {
-		pathsStr = *pathsFlag
-	}
-
+	pathsStr := getEnvOr("OZY_LOG_PATHS", *pathsFlag)
 	if pathsStr != "" {
-		rawPaths := strings.Split(pathsStr, ",")
-		for _, p := range rawPaths {
-			trimmed := strings.TrimSpace(p)
-			if trimmed != "" {
+		for _, p := range strings.Split(pathsStr, ",") {
+			if trimmed := strings.TrimSpace(p); trimmed != "" {
 				cfg.LogPaths = append(cfg.LogPaths, trimmed)
 			}
 		}
 	}
-
-	// If no paths specified, apply default fallback based on OS
 	if len(cfg.LogPaths) == 0 {
 		if os.PathSeparator == '/' {
-			// Linux/macOS defaults
-			cfg.LogPaths = []string{"/var/log/syslog", "/var/log/nginx/error.log"}
+			cfg.LogPaths = []string{"/var/log/syslog"}
 		} else {
-			// Windows defaults
 			cfg.LogPaths = []string{"C:\\Windows\\Temp\\ozy.log"}
 		}
 	}
 
-	// 4. Server URL priority: Env > Flag
-	cfg.ServerURL = os.Getenv("OZY_SERVER_URL")
-	if cfg.ServerURL == "" {
-		cfg.ServerURL = *serverFlag
+	cfg.ServerURL = getEnvOr("OZY_SERVER_URL", *serverFlag)
+	cfg.Mode = getEnvOr("OZY_AGENT_MODE", *modeFlag)
+	cfg.AllowlistPath = getEnvOr("OZY_ALLOWLIST_PATH", *allowlistFlag)
+	cfg.DockerProxyURL = getEnvOr("OZY_DOCKER_PROXY_URL", *dockerProxyFlag)
+
+	diskRaw := getEnvOr("OZY_DISK_PATHS", "/,/var/lib/docker")
+	for _, p := range strings.Split(diskRaw, ",") {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			cfg.DiskPaths = append(cfg.DiskPaths, trimmed)
+		}
 	}
 
 	return cfg
+}
+
+func getEnvOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
