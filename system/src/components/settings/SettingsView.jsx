@@ -20,7 +20,7 @@ export function SettingsView() {
 
   useEffect(() => {
     if (tab === 'security' && isOwner) {
-      api.get('/devices').then(setDevices).catch(() => {})
+      api.get('/devices').then((d) => setDevices(d || [])).catch(() => setDevices([]))
     }
   }, [tab, isOwner])
 
@@ -219,7 +219,7 @@ export function SettingsView() {
                   <span className="material-symbols-outlined text-[18px]">qr_code_scanner</span>
                   {t('settings.enrollDeviceLink')}
                 </button>
-                <span className="text-xs text-on-surface-variant">{devices.length} devices</span>
+                <span className="text-xs text-on-surface-variant">{(devices || []).length} devices</span>
               </div>
             </section>
           )}

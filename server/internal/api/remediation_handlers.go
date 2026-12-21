@@ -65,6 +65,9 @@ func (api *ServerAPI) ListDevices(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "failed to list devices")
 		return
 	}
+	if devs == nil {
+		devs = []db.DeviceRecord{}
+	}
 	writeJSON(w, http.StatusOK, devs)
 }
 
