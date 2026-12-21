@@ -127,10 +127,18 @@ func (s *Store) AddIncident(inc db.Incident) (db.Incident, error) {
 	if err != nil {
 		return inc, err
 	}
+	diagObjJSON, err := json.Marshal(map[string]any{
+		"proposed_action": inc.ProposedAction,
+		"proposed_params": inc.ProposedParams,
+		"manual_only":     inc.ManualOnly,
+	})
+	if err != nil {
+		diagObjJSON = []byte("{}")
+	}
 	_, err = s.pool.Exec(ctx, `
-		INSERT INTO incidents (id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, status, attempt_count, assigned_team, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14)
-	`, inc.ID, inc.NodeID, inc.Fingerprint, inc.Kind, inc.Resource, inc.LogLine, inc.ContextLogs, inc.Service, inc.Diagnosis, remJSON, inc.Status, inc.AttemptCount, inc.AssignedTeam, inc.Timestamp)
+		INSERT INTO incidents (id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
+	`, inc.ID, inc.NodeID, inc.Fingerprint, inc.Kind, inc.Resource, inc.LogLine, inc.ContextLogs, inc.Service, inc.Diagnosis, diagObjJSON, remJSON, inc.Status, inc.AttemptCount, inc.AssignedTeam, inc.Timestamp)
 	return inc, err
 }
 
@@ -140,7 +148,7 @@ func (s *Store) ListIncidents() ([]db.Incident, error) {
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, status, attempt_count, assigned_team, created_at
+		SELECT id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
 		FROM incidents ORDER BY created_at DESC LIMIT 500
 	`)
 	if err != nil {
@@ -151,9 +159,22 @@ func (s *Store) ListIncidents() ([]db.Incident, error) {
 	var out []db.Incident
 	for rows.Next() {
 		var inc db.Incident
+		var diagObjJSON []byte
 		var remJSON []byte
-		if err := rows.Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp); err != nil {
+		if err := rows.Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp); err != nil {
 			return nil, err
+		}
+		if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
+			var dobj struct {
+				ProposedAction *string           `json:"proposed_action"`
+				ProposedParams map[string]string `json:"proposed_params"`
+				ManualOnly     bool              `json:"manual_only"`
+			}
+			if json.Unmarshal(diagObjJSON, &dobj) == nil {
+				inc.ProposedAction = dobj.ProposedAction
+				inc.ProposedParams = dobj.ProposedParams
+				inc.ManualOnly = dobj.ManualOnly
+			}
 		}
 		_ = json.Unmarshal(remJSON, &inc.Remediation)
 		out = append(out, inc)
@@ -167,15 +188,28 @@ func (s *Store) UpdateIncident(id string, status string) (db.Incident, error) {
 	defer cancel()
 
 	var inc db.Incident
+	var diagObjJSON []byte
 	var remJSON []byte
 	err := s.pool.QueryRow(ctx, `
 		UPDATE incidents SET status = $2, updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, status, attempt_count, assigned_team, created_at
-	`, id, status).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp)
+		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
+	`, id, status).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inc, errors.New("incident not found")
 	}
+		if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
+			var dobj struct {
+				ProposedAction *string           `json:"proposed_action"`
+				ProposedParams map[string]string `json:"proposed_params"`
+				ManualOnly     bool              `json:"manual_only"`
+			}
+			if json.Unmarshal(diagObjJSON, &dobj) == nil {
+				inc.ProposedAction = dobj.ProposedAction
+				inc.ProposedParams = dobj.ProposedParams
+				inc.ManualOnly = dobj.ManualOnly
+			}
+		}
 	_ = json.Unmarshal(remJSON, &inc.Remediation)
 	return inc, err
 }
@@ -186,6 +220,7 @@ func (s *Store) UpdateIncidentTeam(id string, team string) (db.Incident, error) 
 	defer cancel()
 
 	var inc db.Incident
+	var diagObjJSON []byte
 	var remJSON []byte
 	err := s.pool.QueryRow(ctx, `
 		UPDATE incidents
@@ -193,11 +228,23 @@ func (s *Store) UpdateIncidentTeam(id string, team string) (db.Incident, error) 
 		    status = CASE WHEN status = 'critical' THEN 'acknowledged' ELSE status END,
 		    updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, status, attempt_count, assigned_team, created_at
-	`, id, team).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp)
+		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
+	`, id, team).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inc, errors.New("incident not found")
 	}
+		if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
+			var dobj struct {
+				ProposedAction *string           `json:"proposed_action"`
+				ProposedParams map[string]string `json:"proposed_params"`
+				ManualOnly     bool              `json:"manual_only"`
+			}
+			if json.Unmarshal(diagObjJSON, &dobj) == nil {
+				inc.ProposedAction = dobj.ProposedAction
+				inc.ProposedParams = dobj.ProposedParams
+				inc.ManualOnly = dobj.ManualOnly
+			}
+		}
 	_ = json.Unmarshal(remJSON, &inc.Remediation)
 	return inc, err
 }
@@ -346,6 +393,7 @@ func (s *Store) UpsertIncidentByFingerprint(ctx context.Context, inc db.Incident
 	}
 	if inc.Fingerprint != "" {
 		var existing db.Incident
+		var diagObjJSON []byte
 		var remJSON []byte
 		err := s.pool.QueryRow(ctx, `
 			UPDATE incidents
@@ -353,13 +401,25 @@ func (s *Store) UpsertIncidentByFingerprint(ctx context.Context, inc db.Incident
 			    context_logs = CASE WHEN $3 <> '' THEN $3 ELSE context_logs END,
 			    updated_at = NOW()
 			WHERE fingerprint = $1 AND status NOT IN ('resolved', 'annulled')
-			RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, status, attempt_count, assigned_team, created_at
+			RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
 		`, inc.Fingerprint, inc.LogLine, inc.ContextLogs).Scan(
 			&existing.ID, &existing.NodeID, &existing.Fingerprint, &existing.Kind, &existing.Resource,
 			&existing.LogLine, &existing.ContextLogs, &existing.Service, &existing.Diagnosis,
-			&remJSON, &existing.Status, &existing.AttemptCount, &existing.AssignedTeam, &existing.Timestamp,
+			&diagObjJSON, &remJSON, &existing.Status, &existing.AttemptCount, &existing.AssignedTeam, &existing.Timestamp,
 		)
 		if err == nil {
+			if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
+				var dobj struct {
+					ProposedAction *string           `json:"proposed_action"`
+					ProposedParams map[string]string `json:"proposed_params"`
+					ManualOnly     bool              `json:"manual_only"`
+				}
+				if json.Unmarshal(diagObjJSON, &dobj) == nil {
+					existing.ProposedAction = dobj.ProposedAction
+					existing.ProposedParams = dobj.ProposedParams
+					existing.ManualOnly = dobj.ManualOnly
+				}
+			}
 			_ = json.Unmarshal(remJSON, &existing.Remediation)
 			return existing, false, nil
 		}

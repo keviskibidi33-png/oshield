@@ -37,7 +37,20 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 	if cfg == nil {
 		cfg = &config.Config{DefaultRole: auth.RoleMember}
 	}
-	diag := engine.NewDefaultDiagnoser()
+	diag := engine.NewDynamicDiagnoser()
+	if store != nil && cfg.JWTSecret != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if rec, ok, err := store.GetAISettings(ctx); err == nil && ok {
+			var apiKey string
+			if len(rec.APIKeyEnc) > 0 {
+				if dec, err := auth.DecryptSecret(rec.APIKeyEnc, cfg.JWTSecret); err == nil {
+					apiKey = dec
+				}
+			}
+			diag.Reload(rec.Provider, rec.BaseURL, apiKey, rec.Model)
+		}
+		cancel()
+	}
 	notif := notify.NewDefaultNotifier()
 	api := &ServerAPI{
 		Store:       store,
@@ -234,19 +247,96 @@ func (api *ServerAPI) ListIncidents(w http.ResponseWriter, r *http.Request) {
 
 // SimulateCrash triggers a mock telemetry incident for testing (owner only).
 func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
-	logLine := "[CRITICAL] postgresql database query failed: lock timeout after 10000ms. transaction blocked."
-	diag := engine.AnalyzeLog(logLine, "postgresql")
+	var body struct {
+		Scenario string `json:"scenario"`
+		NodeID   string `json:"node_id"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
 
-	incidentID := "inc_sim_" + time.Now().UTC().Format("150405")
-	incident := db.Incident{
-		ID:          incidentID,
-		NodeID:      "vm-primary-postgres",
+	scenario := strings.TrimSpace(body.Scenario)
+	if scenario == "" {
+		scenario = "postgres_lock"
+	}
+
+	nodeID := strings.TrimSpace(body.NodeID)
+	var kind, resource, service, logLine, contextLogs string
+
+	switch scenario {
+	case "supabase_auth_down":
+		if nodeID == "" {
+			nodeID = "vm100"
+		}
+		kind = "container_down"
+		resource = "supabase-auth"
+		service = "supabase-auth"
+		logLine = "[CRITICAL] container supabase-auth exited with code 137 (OOMKilled)."
+		contextLogs = "2026-12-21T17:00:00Z ERROR gotrue: database connection refused"
+	case "disk_critical":
+		if nodeID == "" {
+			nodeID = "vm100"
+		}
+		kind = "disk_critical"
+		resource = "/var/lib/docker"
+		service = "docker"
+		logLine = "[CRITICAL] disk usage on /var/lib/docker reached 96%."
+		contextLogs = "Filesystem /dev/sda1 96% used; docker overlay2 consuming 42GB"
+	case "pve_vm_down":
+		if nodeID == "" {
+			nodeID = "pve1"
+		}
+		kind = "vm_down"
+		resource = "102"
+		service = "qemu-server"
+		logLine = "[CRITICAL] Proxmox VM 102 is stopped unexpectedly."
+		contextLogs = "qm status 102: stopped; last exit status: 1"
+	default: // postgres_lock
+		if nodeID == "" {
+			nodeID = "vm-primary-postgres"
+		}
+		kind = "log"
+		resource = "postgresql"
+		service = "postgresql"
+		logLine = "[CRITICAL] postgresql database query failed: lock timeout after 10000ms. transaction blocked."
+		contextLogs = "ERROR: canceling statement due to lock timeout"
+	}
+
+	nodeAllowlist := engine.ResolveNodeAllowlist(nodeID, nil)
+	if node, ok, _ := api.Store.GetNode(r.Context(), nodeID); ok {
+		nodeAllowlist = engine.ResolveNodeAllowlist(nodeID, node.Allowlist)
+	}
+
+	diag, err := api.Diagnoser.Diagnose(r.Context(), engine.IncidentContext{
+		NodeID:      nodeID,
+		Kind:        kind,
+		Resource:    resource,
+		Service:     service,
 		LogLine:     logLine,
-		Service:     "postgresql",
-		Diagnosis:   diag.Cause,
-		Remediation: diag.Steps,
-		Status:      "critical",
-		Timestamp:   time.Now().UTC(),
+		ContextLogs: contextLogs,
+		Allowlist:   nodeAllowlist,
+	})
+	if err != nil {
+		diag = engine.Diagnosis{Cause: "Error ejecutando diagnóstico", ManualOnly: true}
+	}
+
+	incidentID := "inc_sim_" + time.Now().UTC().Format("150405.000")
+	incidentID = strings.ReplaceAll(incidentID, ".", "")
+	incident := db.Incident{
+		ID:             incidentID,
+		NodeID:         nodeID,
+		Kind:           kind,
+		Resource:       resource,
+		LogLine:        logLine,
+		ContextLogs:    contextLogs,
+		Service:        service,
+		Diagnosis:      diag.Cause,
+		Remediation:    diag.Evidence,
+		ProposedAction: diag.ActionID,
+		ProposedParams: diag.Params,
+		ManualOnly:     diag.ManualOnly,
+		Status:         "critical",
+		Timestamp:      time.Now().UTC(),
 	}
 
 	savedIncident, err := api.Store.AddIncident(incident)

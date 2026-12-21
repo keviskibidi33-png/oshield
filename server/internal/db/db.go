@@ -205,6 +205,21 @@ type Store interface {
 	SaveChatProposals(ctx context.Context, proposals []ChatProposal) error
 	GetChatProposal(ctx context.Context, proposalID string) (ChatProposal, bool, error)
 	MarkChatProposalMaterialized(ctx context.Context, proposalID, incidentID string) error
+
+	// AI Settings
+	GetAISettings(ctx context.Context) (AISettingsRecord, bool, error)
+	UpsertAISettings(ctx context.Context, rec AISettingsRecord) error
+}
+
+// AISettingsRecord represents the singleton AI engine configuration stored in the database.
+type AISettingsRecord struct {
+	Provider     string    `json:"provider"`
+	BaseURL      string    `json:"base_url"`
+	APIKeyEnc    []byte    `json:"-"`
+	APIKeyMasked string    `json:"api_key_masked"`
+	Model        string    `json:"model"`
+	UpdatedBy    string    `json:"updated_by"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // ChatSession represents a persistent conversation between a user and the OzyShield AI assistant.
@@ -262,6 +277,7 @@ type MemoryStore struct {
 	chatSessions  map[string]ChatSession
 	chatMessages  map[string][]ChatMessage
 	chatProposals map[string]ChatProposal
+	aiSettings    *AISettingsRecord
 	audit         []AuditEntry
 }
 

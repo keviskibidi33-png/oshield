@@ -55,7 +55,8 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("GET /v1/incidents", chain(api.ListIncidents, cors, requireAnyUser))
 	mux.HandleFunc("PUT /v1/incidents/{id}", chain(api.UpdateIncidentStatus, cors, maxBody, requireOwner))
 	mux.HandleFunc("PUT /v1/incidents/{id}/team", chain(api.AssignIncidentToTeam, cors, maxBody, requireOwner))
-	mux.HandleFunc("POST /v1/simulate-crash", chain(api.SimulateCrash, cors, requireOwner))
+	mux.HandleFunc("POST /v1/incidents/{id}/rediagnose", chain(api.RediagnoseIncident, cors, requireOwner))
+	mux.HandleFunc("POST /v1/simulate-crash", chain(api.SimulateCrash, cors, maxBody, requireOwner))
 
 	// 5. Teams (owner manages, members can read)
 	mux.HandleFunc("GET /v1/teams", chain(api.ListTeams, cors, requireAnyUser))
@@ -70,6 +71,9 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("DELETE /v1/users/{id}", chain(api.DeleteUser, cors, requireOwner))
 	mux.HandleFunc("GET /v1/audit", chain(api.ListAuditLogs, cors, requireOwner))
 	mux.HandleFunc("GET /v1/ai/models", chain(api.ListAIModels, cors, requireOwner))
+	mux.HandleFunc("GET /v1/ai/settings", chain(api.GetAISettings, cors, requireOwner))
+	mux.HandleFunc("PUT /v1/ai/settings", chain(api.UpdateAISettings, cors, maxBody, requireOwner))
+	mux.HandleFunc("POST /v1/ai/test", chain(api.TestAISettings, cors, maxBody, requireOwner))
 
 	// 7. Proactive AI Chat (authenticated users; materializing proposals is owner-only)
 	mux.HandleFunc("GET /v1/chat/sessions", chain(api.ListChatSessions, cors, requireAnyUser))

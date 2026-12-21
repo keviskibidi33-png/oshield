@@ -48,6 +48,7 @@ func callOpenAI(apiKey string, logLine string, service string) (CachedDiagnosis,
 	}
 
 	prompt := `Eres un experto SRE y arquitecto de sistemas. Analiza el siguiente log de error de infraestructura y proporciona un diagnóstico y los pasos de solución.
+Do NOT use Unicode emojis anywhere in your response.
 Debes responder estrictamente en formato JSON con la siguiente estructura:
 {
   "cause": "Breve explicación en español de la causa raíz",

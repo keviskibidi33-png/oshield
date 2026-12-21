@@ -77,6 +77,12 @@ func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request
 	}
 
 	fingerprint := p.NodeID + ":" + p.Kind + ":" + p.Resource
+	var nodeAllowlist catalog.NodeAllowlist
+	if node, ok, _ := api.Store.GetNode(r.Context(), p.NodeID); ok {
+		nodeAllowlist = engine.ResolveNodeAllowlist(p.NodeID, node.Allowlist)
+	} else {
+		nodeAllowlist = catalog.NodeAllowlist{NodeID: p.NodeID}
+	}
 	diag, err := api.Diagnoser.Diagnose(r.Context(), engine.IncidentContext{
 		NodeID:      p.NodeID,
 		Kind:        p.Kind,
@@ -84,7 +90,7 @@ func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request
 		Service:     p.Service,
 		LogLine:     p.LogLine,
 		ContextLogs: p.ContextLogs,
-		Allowlist:   catalog.NodeAllowlist{NodeID: p.NodeID},
+		Allowlist:   nodeAllowlist,
 	})
 	if err != nil {
 		diag = engine.Diagnosis{Cause: "Error ejecutando diagnóstico", ManualOnly: true}
