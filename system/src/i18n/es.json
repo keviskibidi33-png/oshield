@@ -186,5 +186,16 @@
     "prepareApproval": "Preparar aprobación HITL",
     "ownerOnlyNote": "Requiere aprobación del Owner",
     "clearChat": "Nueva conversación"
+  },
+  "teams": {
+    "title": "Equipos",
+    "subtitle": "Grupos de operadores para asignación de incidentes.",
+    "create": "Crear equipo",
+    "namePlaceholder": "Nombre del equipo",
+    "noTeams": "No hay equipos configurados.",
+    "membersCount": "{{count}} miembros",
+    "activeIncidents": "Incidentes activos",
+    "resolvedIncidents": "Resueltos",
+    "delete": "Eliminar"
   }
 }

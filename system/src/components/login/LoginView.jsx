@@ -11,7 +11,7 @@ export function LoginView() {
   const [loading, setLoading] = useState(false)
   const { login } = useAuth()
   const { t, lang, setLang } = useI18n()
-  const { theme, setTheme } = useTheme()
+  const { isDark, setTheme } = useTheme()
   const navigate = useNavigate()
 
   const handleSubmit = async (e) => {
@@ -50,12 +50,12 @@ export function LoginView() {
             </button>
             <button
               type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
               aria-label={t('nav.appearance')}
               className="p-1.5 rounded-lg bg-surface-container text-on-surface border border-outline-variant hover:bg-surface-container-high flex items-center justify-center"
             >
               <span className="material-symbols-outlined text-[18px]">
-                {theme === 'light' ? 'dark_mode' : 'light_mode'}
+                {isDark ? 'light_mode' : 'dark_mode'}
               </span>
             </button>
           </div>
