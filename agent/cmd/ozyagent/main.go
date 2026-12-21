@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -10,135 +10,150 @@ import (
 	"time"
 
 	"github.com/ozyshield/ozyshield-agent/internal/client"
+	"github.com/ozyshield/ozyshield-agent/internal/collect"
 	"github.com/ozyshield/ozyshield-agent/internal/config"
 	"github.com/ozyshield/ozyshield-agent/internal/discovery"
 	"github.com/ozyshield/ozyshield-agent/internal/filter"
+	"github.com/ozyshield/ozyshield-agent/internal/heartbeat"
 	"github.com/ozyshield/ozyshield-agent/internal/monitor"
+	"github.com/ozyshield/ozyshield-agent/internal/watch"
 )
 
 func main() {
-	log.Println("🛡️  Starting OzyShield Agent...")
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	slog.Info("starting ozyshield agent")
 
-	// 1. Load configuration
 	cfg := config.LoadConfig()
-
 	if cfg.ClientToken == "" {
-		log.Println("[Warning] OZY_CLIENT_TOKEN is not set. The agent will run in DEMO/Local mode.")
-		cfg.ClientToken = "demo-local-token"
+		slog.Error("OZY_CLIENT_TOKEN is required")
+		os.Exit(1)
 	}
 
-	// Create root cancelable context for all agent goroutines
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	// 2. Perform system architecture discovery
-	log.Printf("[Info] Performing system architecture scan for Node ID: %s", cfg.NodeID)
+	// 1. System discovery
 	sysMap := discovery.ScanSystem(ctx)
-
-	// Print discovered services
-	for svc, status := range sysMap.Services {
-		log.Printf("   ├─ Service [%s]: %s", svc, status)
+	if err := client.ReportDiscovery(ctx, cfg.ServerURL, cfg.ClientToken, cfg.NodeID, sysMap); err != nil {
+		slog.Warn("failed to report discovery", "error", err)
 	}
 
-	// 3. Register Node discovery stats with Central API
-	log.Printf("[Info] Registering node discovery metadata with Central Server (%s)...", cfg.ServerURL)
-	err := client.ReportDiscovery(ctx, cfg.ServerURL, cfg.ClientToken, cfg.NodeID, sysMap)
-	if err != nil {
-		log.Printf("[Warning] Failed to report system discovery map: %v. Running in localized mode.", err)
+	// 2. Heartbeat every 30s
+	hb := heartbeat.NewSender(cfg.ServerURL, cfg.ClientToken, cfg.NodeID, cfg.AgentVersion, cfg.Mode, cfg.AllowlistPath)
+	go hb.Run(ctx, heartbeat.DefaultInterval)
+
+	// 3. Watchers + context collector
+	collector := collect.NewCollector(cfg.DockerProxyURL)
+	diskWatcher := watch.NewDiskWatcher(cfg.DiskPaths)
+	var dockerWatcher *watch.DockerWatcher
+	var pveWatcher *watch.PVEWatcher
+
+	if cfg.Mode == "pve" {
+		pveWatcher = watch.NewPVEWatcher([]string{"100"})
 	} else {
-		log.Println("   └─ System map successfully uploaded.")
+		dockerWatcher = watch.NewDockerWatcher(cfg.DockerProxyURL)
 	}
 
-	// 4. Initialize Rate Limiter & Deduplication
-	// 5 tokens capacity, refills 0.2 tokens/sec (1 token every 5s), 15s sliding deduplication window
+	go runWatchers(ctx, cfg, collector, diskWatcher, dockerWatcher, pveWatcher)
+
+	// 4. Secondary log tailing source
 	limiter := filter.NewRateLimiter(5.0, 0.2, 15*time.Second)
-
-	// Channel for aggregate log tailing events
 	linesChan := make(chan monitor.LogLine, 100)
-
-	// Start tailing each configured path in a separate goroutine
 	for _, path := range cfg.LogPaths {
-		log.Printf("[Info] Tailing log path: %s", path)
-		// Ensure file exists or write a header to it if Windows fallback
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			// Create dummy file for demo compatibility if it doesn't exist
-			f, createErr := os.Create(path)
-			if createErr == nil {
-				f.WriteString("[INFO] Log file created by OzyShield Agent\n")
-				f.Close()
-			}
+		if _, err := os.Stat(path); err == nil {
+			go monitor.TailFile(ctx, path, linesChan)
 		}
-		go monitor.TailFile(ctx, path, linesChan)
 	}
 
-	log.Println("🚀 OzyShield Agent is active. Watching logs for errors...")
+	slog.Info("ozyagent active", "node_id", cfg.NodeID, "mode", cfg.Mode)
 
-	// Catch termination signals for graceful shutdown
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-
-	// 5. Main Event Loop
 	for {
 		select {
-		case <-sigChan:
-			log.Println("🛑 Shutting down OzyShield Agent gracefully...")
-			cancel()
+		case <-ctx.Done():
+			slog.Info("shutting down ozyagent")
 			return
-
 		case line := <-linesChan:
-			// Look for error keywords in log content
-			upperLine := strings.ToUpper(line.Content)
-			isError := strings.Contains(upperLine, "ERROR") ||
-				strings.Contains(upperLine, "CRITICAL") ||
-				strings.Contains(upperLine, "FATAL") ||
-				strings.Contains(upperLine, "FAIL") ||
-				strings.Contains(upperLine, "PANIC") ||
-				strings.Contains(upperLine, "WARNING")
-
-			if isError {
-				// 1. Check Rate Limiter & Deduplication first (saves CPU and bandwidth)
-				if !limiter.Allow(line.Content) {
-					// Log is either a duplicate within 15s or bucket is rate-limited
-					continue
+			upper := strings.ToUpper(line.Content)
+			isErr := strings.Contains(upper, "ERROR") || strings.Contains(upper, "CRITICAL") || strings.Contains(upper, "FATAL")
+			if !isErr || !limiter.Allow(line.Content) {
+				continue
+			}
+			sanitized := filter.Sanitize(line.Content)
+			svc := inferService(line.Path)
+			go func(p client.TelemetryPayload) {
+				if err := client.Report(ctx, cfg.ServerURL, p); err != nil {
+					slog.Warn("failed to report telemetry", "error", err)
 				}
+			}(client.TelemetryPayload{
+				ClientToken: cfg.ClientToken,
+				NodeID:      cfg.NodeID,
+				LogLine:     sanitized,
+				Service:     svc,
+				Timestamp:   line.Timestamp,
+			})
+		}
+	}
+}
 
-				// 2. Perform zero-knowledge sanitization on the raw log
-				sanitized := filter.Sanitize(line.Content)
+func runWatchers(
+	ctx context.Context,
+	cfg *config.Config,
+	collector *collect.Collector,
+	diskW *watch.DiskWatcher,
+	dockerW *watch.DockerWatcher,
+	pveW *watch.PVEWatcher,
+) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 
-				// Determine matching service source based on log path
-				svc := "system"
-				for _, s := range []string{"nginx", "postgresql", "docker", "mysql", "redis", "mongodb"} {
-					if strings.Contains(strings.ToLower(line.Path), s) {
-						svc = s
-						break
-					}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			var anomalies []watch.Anomaly
+			anomalies = append(anomalies, diskW.CheckOnce()...)
+			if dockerW != nil {
+				if da, err := dockerW.CheckOnce(ctx); err == nil {
+					anomalies = append(anomalies, da...)
+				} else {
+					slog.Warn("docker watcher error", "error", err)
 				}
+			}
+			if pveW != nil {
+				anomalies = append(anomalies, pveW.CheckOnce(ctx)...)
+			}
 
-				log.Printf("[Ingest] Incident detected: %s (Redacted & reporting...)", line.Content[:min(len(line.Content), 50)])
-
-				// 3. Dispatch telemetry report via HTTPS
-				payload := client.TelemetryPayload{
-					ClientToken: cfg.ClientToken,
+			for _, a := range anomalies {
+				var ctxLogs string
+				if strings.HasPrefix(a.Kind, "docker_") {
+					ctxLogs = collector.DockerLogs(ctx, a.Resource)
+				} else if a.Kind == "vm_down" {
+					ctxLogs = collector.JournalLogs(ctx, "qemu-server")
+				}
+				err := client.ReportIncident(ctx, cfg.ServerURL, cfg.ClientToken, client.IncidentPayload{
 					NodeID:      cfg.NodeID,
-					LogLine:     sanitized,
-					Service:     svc,
-					Timestamp:   line.Timestamp,
+					Kind:        a.Kind,
+					Resource:    a.Resource,
+					LogLine:     a.Summary,
+					ContextLogs: ctxLogs,
+					Service:     a.Service,
+					Timestamp:   time.Now().UTC(),
+				})
+				if err != nil {
+					slog.Warn("failed to report anomaly", "kind", a.Kind, "error", err)
 				}
-
-				go func(p client.TelemetryPayload) {
-					postErr := client.Report(ctx, cfg.ServerURL, p)
-					if postErr != nil {
-						log.Printf("[Error] Failed to report telemetry: %v", postErr)
-					}
-				}(payload)
 			}
 		}
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
+func inferService(path string) string {
+	lower := strings.ToLower(path)
+	for _, s := range []string{"nginx", "postgresql", "docker", "mysql", "redis", "mongodb"} {
+		if strings.Contains(lower, s) {
+			return s
+		}
 	}
-	return b
+	return "system"
 }

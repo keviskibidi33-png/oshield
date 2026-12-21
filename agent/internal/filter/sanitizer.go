@@ -19,6 +19,9 @@ var (
 	// Bearer authorization token regex
 	bearerRegex = regexp.MustCompile(`(?i)bearer\s+([a-zA-Z0-9\-._~+/]+=*)`)
 
+	// Standalone JWT regex
+	jwtRegex = regexp.MustCompile(`\beyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\b`)
+
 	// DB URI credentials regex: matches schemas like postgresql://user:pass@host:port/db
 	dbURIRegex = regexp.MustCompile(`(?i)([a-z0-9+.-]+)://([^:\s]+):([^@\s]+)@([^\s]+)`)
 )
@@ -79,6 +82,9 @@ func Sanitize(input string) string {
 		}
 		return match
 	})
+
+	// 2b. Redact standalone JWT tokens
+	sanitized = jwtRegex.ReplaceAllString(sanitized, "[REDACTED_JWT]")
 
 	// 3. Redact config secrets and passwords (skip if value is "bearer")
 	sanitized = credsRegex.ReplaceAllStringFunc(sanitized, func(match string) string {
