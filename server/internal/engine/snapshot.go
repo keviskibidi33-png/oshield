@@ -12,13 +12,26 @@ import (
 
 const maxSnapshotBytes = 8192
 
+// SnapIncidentSummary holds a sanitized active incident summary for heuristic/LLM assistants.
+type SnapIncidentSummary struct {
+	ID             string  `json:"id"`
+	NodeID         string  `json:"node_id"`
+	Kind           string  `json:"kind"`
+	Resource       string  `json:"resource"`
+	Service        string  `json:"service"`
+	Status         string  `json:"status"`
+	ProposedAction *string `json:"proposed_action,omitempty"`
+	LogLine        string  `json:"log_line"`
+}
+
 // InfrastructureSnapshot holds sanitized live cluster state for proactive AI chat.
 type InfrastructureSnapshot struct {
-	RawXML         string
-	Allowlists     map[string]catalog.NodeAllowlist
-	NodesTotal     int
-	NodesOnline    int
-	ActiveIncCount int
+	RawXML          string
+	Allowlists      map[string]catalog.NodeAllowlist
+	ActiveIncidents []SnapIncidentSummary
+	NodesTotal      int
+	NodesOnline     int
+	ActiveIncCount  int
 }
 
 // BuildInfrastructureSnapshot compiles a sanitized, bounded <INFRASTRUCTURE_SNAPSHOT> block.
@@ -73,17 +86,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		allowlists[n.NodeID] = al
 	}
 
-	type snapInc struct {
-		ID             string  `json:"id"`
-		NodeID         string  `json:"node_id"`
-		Kind           string  `json:"kind"`
-		Resource       string  `json:"resource"`
-		Service        string  `json:"service"`
-		Status         string  `json:"status"`
-		ProposedAction *string `json:"proposed_action,omitempty"`
-		LogLine        string  `json:"log_line"`
-	}
-	var activeIncs []snapInc
+	var activeIncs []SnapIncidentSummary
 	for _, inc := range incidents {
 		if inc.Status == "resolved" || inc.Status == "annulled" {
 			continue
@@ -91,7 +94,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		if nodeFilter != "" && inc.NodeID != nodeFilter {
 			continue
 		}
-		activeIncs = append(activeIncs, snapInc{
+		activeIncs = append(activeIncs, SnapIncidentSummary{
 			ID:             inc.ID,
 			NodeID:         sanitizeSnapText(inc.NodeID, 64),
 			Kind:           sanitizeSnapText(inc.Kind, 32),
@@ -132,11 +135,12 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 	}
 
 	return InfrastructureSnapshot{
-		RawXML:         "<INFRASTRUCTURE_SNAPSHOT>\n" + rawStr + "\n</INFRASTRUCTURE_SNAPSHOT>",
-		Allowlists:     allowlists,
-		NodesTotal:     len(snapNodes),
-		NodesOnline:    onlineCount,
-		ActiveIncCount: len(activeIncs),
+		RawXML:          "<INFRASTRUCTURE_SNAPSHOT>\n" + rawStr + "\n</INFRASTRUCTURE_SNAPSHOT>",
+		Allowlists:      allowlists,
+		ActiveIncidents: activeIncs,
+		NodesTotal:      len(snapNodes),
+		NodesOnline:     onlineCount,
+		ActiveIncCount:  len(activeIncs),
 	}
 }
 

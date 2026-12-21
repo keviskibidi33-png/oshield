@@ -6,27 +6,27 @@ export function ChatDrawer({ open, onClose }) {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <aside className="relative w-full max-w-[420px] h-full bg-surface-container-lowest border-l border-outline-variant p-4 flex flex-col shadow-2xl">
-        <div className="flex items-center justify-between pb-3 mb-3 border-b border-outline-variant">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">smart_toy</span>
-            <h2 className="text-sm font-bold text-on-surface">{t('chat.title')}</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('common.close')}
-            className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-          >
-            <span className="material-symbols-outlined text-[20px]">close</span>
-          </button>
+    <aside
+      aria-label={t('chat.title')}
+      className="hidden md:flex w-[380px] lg:w-[430px] flex-shrink-0 border-l border-outline-variant bg-surface-container-lowest h-[calc(100vh-4rem)] sticky top-16 p-4 flex-col"
+    >
+      <div className="flex items-center justify-between pb-3 mb-3 border-b border-outline-variant">
+        <div className="flex items-center gap-2">
+          <span className="material-symbols-outlined text-primary text-[20px]">smart_toy</span>
+          <h2 className="text-sm font-bold text-on-surface">{t('chat.title')}</h2>
         </div>
-        <div className="flex-1 min-h-0">
-          <ChatPanel />
-        </div>
-      </aside>
-    </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('common.close')}
+          className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+        >
+          <span className="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+      <div className="flex-1 min-h-0">
+        <ChatPanel />
+      </div>
+    </aside>
   )
 }

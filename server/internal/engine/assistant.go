@@ -30,10 +30,11 @@ type ChatProposedAction struct {
 	SelfImpacting bool              `json:"self_impacting,omitempty"`
 }
 
-// ChatRequest carries the user prompt, bounded history, language, and live infrastructure snapshot.
+// ChatRequest carries the user prompt, bounded history, language, model override, and live snapshot.
 type ChatRequest struct {
 	Message  string
 	Lang     string // "es" | "en"
+	Model    string
 	History  []ChatHistoryTurn
 	Snapshot InfrastructureSnapshot
 }
@@ -71,9 +72,13 @@ func (d *OpenAICompatDiagnoser) Chat(ctx context.Context, req ChatRequest) (Chat
 }
 
 func (d *OpenAICompatDiagnoser) callChatUpstream(ctx context.Context, req ChatRequest) (ChatReply, error) {
-	model, err := d.resolveModel(ctx)
-	if err != nil {
-		return ChatReply{}, err
+	model := strings.TrimSpace(req.Model)
+	if model == "" || model == "auto" {
+		var err error
+		model, err = d.resolveModel(ctx)
+		if err != nil {
+			return ChatReply{}, err
+		}
 	}
 
 	langHint := "español"
@@ -250,16 +255,48 @@ func (HeuristicAssistant) Chat(_ context.Context, req ChatRequest) (ChatReply, e
 	if s.NodesOnline < s.NodesTotal || s.ActiveIncCount > 0 {
 		status = "critical"
 	}
-	msg := fmt.Sprintf("Atención requerida: %d/%d nodos en línea y %d incidentes activos. Revisa los incidentes para aprobar la remediación HITL.", s.NodesOnline, s.NodesTotal, s.ActiveIncCount)
-	tips := []string{"Revisa el diagnóstico y evidencia en la pestaña Incidentes antes de firmar con biometría."}
-	if isEn {
-		msg = fmt.Sprintf("Attention needed: %d/%d nodes online and %d active incidents. Review incidents to approve HITL remediation.", s.NodesOnline, s.NodesTotal, s.ActiveIncCount)
-		tips = []string{"Review diagnosis and evidence in the Incidents tab before signing with biometrics."}
+
+	var details []string
+	var proposed []ChatProposedAction
+	for _, inc := range s.ActiveIncidents {
+		details = append(details, fmt.Sprintf("• [%s] %s (%s): %s", inc.NodeID, inc.Service, inc.Status, inc.LogLine))
+		switch inc.Kind {
+		case "docker_down":
+			proposed = append(proposed, ChatProposedAction{
+				NodeID: inc.NodeID, IncidentID: inc.ID, ActionID: "docker.start",
+				Params: map[string]string{"container": inc.Resource}, Rationale: "Iniciar contenedor detenido: " + inc.Resource,
+			})
+		case "docker_unhealthy", "docker_restart_loop":
+			proposed = append(proposed, ChatProposedAction{
+				NodeID: inc.NodeID, IncidentID: inc.ID, ActionID: "docker.restart",
+				Params: map[string]string{"container": inc.Resource}, Rationale: "Reiniciar contenedor con fallos: " + inc.Resource,
+			})
+		case "disk_critical", "disk_warning":
+			proposed = append(proposed, ChatProposedAction{
+				NodeID: inc.NodeID, IncidentID: inc.ID, ActionID: "docker.image_prune",
+				Params: map[string]string{}, Rationale: "Liberar espacio en disco eliminando imágenes Docker antiguas",
+			})
+		case "vm_down":
+			proposed = append(proposed, ChatProposedAction{
+				NodeID: inc.NodeID, IncidentID: inc.ID, ActionID: "vm.start",
+				Params: map[string]string{"vmid": inc.Resource}, Rationale: "Iniciar VM detenida en Proxmox: " + inc.Resource,
+			})
+		}
 	}
-	return ChatReply{
-		Reply:          msg,
-		HealthStatus:   status,
-		PreventiveTips: tips,
-		Model:          "heuristic",
-	}, nil
+
+	msg := fmt.Sprintf("Atención requerida: %d/%d nodos en línea y %d incidentes activos.\n\n%s",
+		s.NodesOnline, s.NodesTotal, s.ActiveIncCount, strings.Join(details, "\n"))
+	tips := []string{"Usa el botón 'Solucionar / Corregir' para firmar la acción con biometría (y TOTP si es riesgo alto)."}
+	if isEn {
+		msg = fmt.Sprintf("Attention needed: %d/%d nodes online and %d active incidents.\n\n%s",
+			s.NodesOnline, s.NodesTotal, s.ActiveIncCount, strings.Join(details, "\n"))
+		tips = []string{"Use 'Solve / Fix' to sign the remediation with biometrics (and TOTP for high-risk actions)."}
+	}
+	return ValidateAndClampProposals(ChatReply{
+		Reply:           msg,
+		HealthStatus:    status,
+		PreventiveTips:  tips,
+		ProposedActions: proposed,
+		Model:           "heuristic",
+	}, s), nil
 }

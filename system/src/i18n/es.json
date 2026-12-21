@@ -185,7 +185,14 @@
     "proposedActions": "Acciones del catálogo sugeridas",
     "prepareApproval": "Preparar aprobación HITL",
     "ownerOnlyNote": "Requiere aprobación del Owner",
-    "clearChat": "Nueva conversación"
+    "clearChat": "Nueva conversación",
+    "modelLabel": "Modelo",
+    "modelAuto": "Auto (recomendado)",
+    "heuristicMode": "Modo heurístico (sin AI_API_KEY)",
+    "stepSnapshot": "Leyendo snapshot de nodos y logs...",
+    "stepInvestigating": "Investigando causa raíz...",
+    "stepPlanning": "Planeando solución segura (HITL)...",
+    "solveAction": "Solucionar / Corregir"
   },
   "teams": {
     "title": "Equipos",

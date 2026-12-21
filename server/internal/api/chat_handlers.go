@@ -101,6 +101,7 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 		Message   string `json:"message"`
 		NodeID    string `json:"node_id"`
 		Lang      string `json:"lang"`
+		Model     string `json:"model"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil || strings.TrimSpace(p.Message) == "" {
 		writeAPIError(w, http.StatusBadRequest, "message is required")
@@ -153,6 +154,7 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
 		Message:  p.Message,
 		Lang:     p.Lang,
+		Model:    p.Model,
 		History:  history,
 		Snapshot: snap,
 	})
@@ -226,6 +228,7 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 	var p struct {
 		NodeID string `json:"node_id"`
 		Lang   string `json:"lang"`
+		Model  string `json:"model"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&p)
 	if p.Lang != "en" {
@@ -240,6 +243,7 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
 		Message:  prompt,
 		Lang:     p.Lang,
+		Model:    p.Model,
 		Snapshot: snap,
 	})
 	if err != nil {

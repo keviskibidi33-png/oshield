@@ -185,7 +185,14 @@
     "proposedActions": "Suggested catalog actions",
     "prepareApproval": "Prepare HITL approval",
     "ownerOnlyNote": "Requires Owner approval",
-    "clearChat": "New conversation"
+    "clearChat": "New conversation",
+    "modelLabel": "Model",
+    "modelAuto": "Auto (recommended)",
+    "heuristicMode": "Heuristic mode (no AI_API_KEY)",
+    "stepSnapshot": "Reading live node & log snapshot...",
+    "stepInvestigating": "Investigating root cause...",
+    "stepPlanning": "Planning safe HITL fix...",
+    "solveAction": "Solve / Fix"
   },
   "teams": {
     "title": "Teams",
