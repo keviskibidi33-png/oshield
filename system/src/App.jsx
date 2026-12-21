@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { TopNavBar } from './components/layout/TopNavBar'
 import { LoginView } from './components/login/LoginView'
 import { DashboardView } from './components/dashboard/DashboardView'
@@ -7,8 +8,12 @@ import { LogsView } from './components/logs/LogsView'
 import { IncidentView } from './components/logs/IncidentView'
 import { SettingsView } from './components/settings/SettingsView'
 import { TeamsView } from './components/teams/TeamsView'
+import { EnrollDeviceView } from './features/devices/EnrollDeviceView'
+import { ContingencyView } from './features/contingency/ContingencyView'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { NotificationProvider } from './contexts/NotificationContext'
+import { checkServerHealth } from './lib/api'
+import { initPushNotifications } from './lib/push'
 
 function ProtectedRoute({ children }) {
   const { user, loading, token } = useAuth()
@@ -21,33 +26,64 @@ function ProtectedRoute({ children }) {
   return children
 }
 
+function AppShell() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [contingency, setContingency] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    checkServerHealth(4000).then((ok) => {
+      if (active && !ok) setContingency(true)
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!user) return
+    initPushNotifications({
+      onIncidentPush: (id) => navigate(`/incidents/${id}`),
+      onVMDownPush: () => setContingency(true),
+    })
+  }, [user, navigate])
+
+  if (contingency) {
+    return <ContingencyView onRecovered={() => setContingency(false)} />
+  }
+
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginView />} />
+      <Route path="/*" element={
+        <ProtectedRoute>
+          <div className="min-h-screen bg-background text-on-surface flex flex-col">
+            <TopNavBar />
+            <main className="flex-1 pt-16 w-full bg-background">
+              <Routes>
+                <Route path="/" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 pb-12 bg-surface-dim min-h-full"><DashboardView /></div>} />
+                <Route path="/nodes" element={<NodesView />} />
+                <Route path="/nodes/:id" element={<NodesView />} />
+                <Route path="/logs" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 bg-surface-dim min-h-full"><LogsView /></div>} />
+                <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 bg-surface-dim min-h-full"><IncidentView /></div>} />
+                <Route path="/devices/enroll" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 bg-surface-dim min-h-full"><EnrollDeviceView /></div>} />
+                <Route path="/teams" element={<div className="bg-surface-dim min-h-full"><TeamsView /></div>} />
+                <Route path="/teams/:id" element={<div className="bg-surface-dim min-h-full"><TeamsView /></div>} />
+                <Route path="/settings" element={<SettingsView />} />
+              </Routes>
+            </main>
+          </div>
+        </ProtectedRoute>
+      } />
+    </Routes>
+  )
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <NotificationProvider>
-          <Routes>
-            <Route path="/login" element={<LoginView />} />
-            <Route path="/*" element={
-              <ProtectedRoute>
-                <div className="min-h-screen bg-background text-on-surface flex flex-col">
-                  <TopNavBar />
-                  <main className="flex-1 pt-16 w-full bg-background">
-                    <Routes>
-                      <Route path="/" element={<div className="max-w-[1280px] mx-auto px-8 pt-8 pb-12 bg-surface-dim min-h-full"><DashboardView /></div>} />
-                      <Route path="/nodes" element={<NodesView />} />
-                      <Route path="/nodes/:id" element={<NodesView />} />
-                      <Route path="/logs" element={<div className="max-w-[1280px] mx-auto px-8 pt-8 bg-surface-dim min-h-full"><LogsView /></div>} />
-                      <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-8 pt-8 bg-surface-dim min-h-full"><IncidentView /></div>} />
-                      <Route path="/teams" element={<div className="bg-surface-dim min-h-full"><TeamsView /></div>} />
-                      <Route path="/teams/:id" element={<div className="bg-surface-dim min-h-full"><TeamsView /></div>} />
-                      <Route path="/settings" element={<SettingsView />} />
-                    </Routes>
-                  </main>
-                </div>
-              </ProtectedRoute>
-            } />
-          </Routes>
+          <AppShell />
         </NotificationProvider>
       </AuthProvider>
     </BrowserRouter>

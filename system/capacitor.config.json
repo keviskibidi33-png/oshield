@@ -1,0 +1,14 @@
+{
+  "appId": "pe.com.geofal.ozyshield",
+  "appName": "OzyShield",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

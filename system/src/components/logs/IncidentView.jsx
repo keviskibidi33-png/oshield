@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { usePolling } from '../../hooks/useApi'
 import { api } from '../../lib/api'
+import { ApprovalSheet } from '../../features/approvals/ApprovalSheet'
 
 function timeAgo(d) {
   const diff = Date.now() - new Date(d).getTime()
@@ -242,6 +243,10 @@ export function IncidentView() {
           )}
         </div>
       </section>
+
+      <div className="mb-6">
+        <ApprovalSheet incident={incident} onCompleted={refetch} />
+      </div>
 
       <div className="grid grid-cols-12 gap-4 mb-6">
         <div className="col-span-12 md:col-span-3 tonal-card p-5 rounded-xl flex flex-col justify-between hover:bg-surface-container-high transition-colors cursor-pointer">

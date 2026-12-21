@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react'
-import { api } from '../lib/api'
+import { api, clearSessionTokens, setSessionTokens } from '../lib/api'
 
 const AuthContext = createContext(null)
 
@@ -7,12 +7,12 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [config, setConfig] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [token, setToken] = useState(() => localStorage.getItem('ozyshield_token'))
+  const [token, setToken] = useState(() => localStorage.getItem('ozyshield_access_token'))
 
   useEffect(() => {
     api.get('/config')
       .then(setConfig)
-      .catch(() => setConfig({ registration_enabled: true, default_role: 'member' }))
+      .catch(() => setConfig({ registration_enabled: false, default_role: 'member' }))
   }, [])
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export function AuthProvider({ children }) {
         .catch(() => {
           setUser(null)
           setToken(null)
-          localStorage.removeItem('ozyshield_token')
+          clearSessionTokens()
         })
         .finally(() => setLoading(false))
     } else {
@@ -32,34 +32,31 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const res = await api.post('/auth/login', { email, password })
-    setToken(res.token)
+    setSessionTokens(res.access_token, res.refresh_token)
+    setToken(res.access_token)
     setUser(res.user)
-    localStorage.setItem('ozyshield_token', res.token)
     return res.user
   }, [])
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const rt = localStorage.getItem('ozyshield_refresh_token')
+    try {
+      if (rt) await api.post('/auth/logout', { refresh_token: rt })
+    } catch {
+      // ignore network failure on logout
+    }
     setUser(null)
     setToken(null)
-    localStorage.removeItem('ozyshield_token')
+    clearSessionTokens()
   }, [])
 
-  const switchUser = useCallback(async (userId) => {
-    const u = await api.post('/users/switch', { user_id: userId })
-    setUser(u)
-    return u
-  }, [])
+  const isOwner = user?.role === 'owner'
+  const isAdmin = isOwner
 
-  const isAdmin = user?.role === 'admin'
-
-  const canEdit = useCallback((resource) => {
-    if (isAdmin) return true
-    if (resource?.team_id && user?.teams?.includes(resource.team_id)) return true
-    return false
-  }, [isAdmin, user])
+  const canEdit = useCallback(() => isOwner, [isOwner])
 
   return (
-    <AuthContext.Provider value={{ user, config, loading, token, login, logout, switchUser, isAdmin, canEdit }}>
+    <AuthContext.Provider value={{ user, config, loading, token, login, logout, isOwner, isAdmin, canEdit }}>
       {children}
     </AuthContext.Provider>
   )
