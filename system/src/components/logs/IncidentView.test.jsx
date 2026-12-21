@@ -59,7 +59,7 @@ describe('IncidentView', () => {
 
     fireEvent.click(screen.getByText('incident.rediagnose'))
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith('/incidents/inc-1/diagnose', {}, { timeout: 30000 })
+      expect(api.post).toHaveBeenCalledWith('/incidents/inc-1/rediagnose', {}, 30000)
     })
   })
 })

@@ -102,6 +102,7 @@ export function SettingsView() {
       if (typeof res?.has_api_key === 'boolean') setAiHasKey(res.has_api_key)
       setAiApiKey('')
       setAiMsg(t('settings.aiSaveSuccess'))
+      window.dispatchEvent(new CustomEvent('ozyshield:ai-settings-updated'))
     } catch (err) {
       setAiErr(err.message || t('settings.aiSaveError'))
     } finally {

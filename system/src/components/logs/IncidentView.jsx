@@ -183,7 +183,7 @@ export function IncidentView({ onOpenChat }) {
                 setRediagnosing(true)
                 setRediagnoseErr('')
                 try {
-                  await api.post(`/incidents/${incidentId}/diagnose`, {}, { timeout: 30000 })
+                  await api.post(`/incidents/${incidentId}/rediagnose`, {}, 30000)
                   await refetch()
                 } catch (err) {
                   setRediagnoseErr(err.message || t('incident.rediagnoseError'))

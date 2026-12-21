@@ -32,7 +32,6 @@ export function TopNavBar({ onOpenChat }) {
     { path: '/', label: t('nav.dashboard'), icon: 'dashboard' },
     { path: '/nodes', label: t('nav.nodes'), icon: 'dns' },
     { path: '/logs', label: t('nav.logs'), icon: 'warning' },
-    { path: '/assistant', label: t('nav.assistant'), icon: 'ai' },
     { path: '/settings', label: t('nav.settings'), icon: 'settings' },
   ]
 
