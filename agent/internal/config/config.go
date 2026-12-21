@@ -15,6 +15,7 @@ type Config struct {
 	Mode           string // "docker" or "pve"
 	AllowlistPath  string
 	DockerProxyURL string
+	DockerIgnore   []string
 	DiskPaths      []string
 	AgentVersion   string
 }
@@ -64,6 +65,12 @@ func LoadConfig() *Config {
 	cfg.Mode = getEnvOr("OZY_AGENT_MODE", *modeFlag)
 	cfg.AllowlistPath = getEnvOr("OZY_ALLOWLIST_PATH", *allowlistFlag)
 	cfg.DockerProxyURL = getEnvOr("OZY_DOCKER_PROXY_URL", *dockerProxyFlag)
+	ignoreRaw := getEnvOr("OZY_DOCKER_IGNORE", "migrate-0pboiuff7gplej5gp6nf6my4,61d9a302271f_ozymem-server")
+	for _, p := range strings.Split(ignoreRaw, ",") {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			cfg.DockerIgnore = append(cfg.DockerIgnore, trimmed)
+		}
+	}
 
 	diskRaw := getEnvOr("OZY_DISK_PATHS", "/,/var/lib/docker")
 	for _, p := range strings.Split(diskRaw, ",") {

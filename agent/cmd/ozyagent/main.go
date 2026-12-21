@@ -51,7 +51,7 @@ func main() {
 	if cfg.Mode == "pve" {
 		pveWatcher = watch.NewPVEWatcher([]string{"100"})
 	} else {
-		dockerWatcher = watch.NewDockerWatcher(cfg.DockerProxyURL)
+		dockerWatcher = watch.NewDockerWatcher(cfg.DockerProxyURL, cfg.DockerIgnore...)
 	}
 
 	go runWatchers(ctx, cfg, collector, diskWatcher, dockerWatcher, pveWatcher)

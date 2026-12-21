@@ -40,16 +40,24 @@ type DockerWatcher struct {
 	mu         sync.Mutex
 	restarts   map[string][]time.Time
 	lastCount  map[string]int
+	ignored    map[string]bool
 	nowFn      func() time.Time
 }
 
 // NewDockerWatcher creates a DockerWatcher targeting proxyURL (e.g. http://127.0.0.1:2375).
-func NewDockerWatcher(proxyURL string) *DockerWatcher {
+func NewDockerWatcher(proxyURL string, ignore ...string) *DockerWatcher {
+	ig := make(map[string]bool, len(ignore))
+	for _, name := range ignore {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			ig[trimmed] = true
+		}
+	}
 	return &DockerWatcher{
 		proxyURL:   strings.TrimRight(proxyURL, "/"),
 		httpClient: &http.Client{Timeout: 5 * time.Second},
 		restarts:   make(map[string][]time.Time),
 		lastCount:  make(map[string]int),
+		ignored:    ig,
 		nowFn:      time.Now,
 	}
 }
@@ -79,6 +87,9 @@ func (w *DockerWatcher) CheckOnce(ctx context.Context) ([]Anomaly, error) {
 
 	for _, c := range containers {
 		name := cleanContainerName(c)
+		if w.ignored[name] {
+			continue
+		}
 		insp, err := w.inspect(ctx, c.ID)
 		if err != nil {
 			continue

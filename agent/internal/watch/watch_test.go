@@ -18,6 +18,7 @@ func TestDockerWatcherDetectsFailuresAndRestartLoop(t *testing.T) {
 			{ID: "c1", Names: []string{"/supabase-auth-1"}, State: "exited", Status: "Exited (1) 3s ago"},
 			{ID: "c2", Names: []string{"/coolify-proxy"}, State: "running", Status: "Up 2m (unhealthy)"},
 			{ID: "c3", Names: []string{"/ozymem-1"}, State: "running", Status: "Up 10s"},
+			{ID: "c4", Names: []string{"/ignored-migrator"}, State: "dead", Status: "Dead"},
 		})
 	})
 	mux.HandleFunc("GET /containers/c1/json", func(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +46,7 @@ func TestDockerWatcherDetectsFailuresAndRestartLoop(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	w := NewDockerWatcher(srv.URL)
+	w := NewDockerWatcher(srv.URL, "ignored-migrator")
 	now := time.Now().UTC()
 	w.nowFn = func() time.Time { return now }
 

@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/ozyshield/ozyshield-server/internal/db"
@@ -15,22 +16,48 @@ const (
 	DefaultCheckInterval = 30 * time.Second
 )
 
-// OfflineMonitor detects nodes whose heartbeat has stopped.
+// OfflineMonitor detects nodes whose heartbeat has stopped outside scheduled shutdown windows.
 type OfflineMonitor struct {
 	store     db.Store
 	threshold time.Duration
 	interval  time.Duration
+	loc       *time.Location
+	quietMode bool
 	nowFn     func() time.Time
 }
 
-// NewOfflineMonitor creates an OfflineMonitor with default intervals.
+// NewOfflineMonitor creates an OfflineMonitor configured for America/Lima (or OZY_MAINTENANCE_TZ).
 func NewOfflineMonitor(store db.Store) *OfflineMonitor {
+	tzName := os.Getenv("OZY_MAINTENANCE_TZ")
+	if tzName == "" {
+		tzName = "America/Lima"
+	}
+	loc, err := time.LoadLocation(tzName)
+	if err != nil {
+		loc = time.FixedZone("PET", -5*3600)
+	}
+	quiet := os.Getenv("OZY_NIGHTLY_SHUTDOWN") != "false"
 	return &OfflineMonitor{
 		store:     store,
 		threshold: DefaultOfflineThreshold,
 		interval:  DefaultCheckInterval,
+		loc:       loc,
+		quietMode: quiet,
 		nowFn:     time.Now,
 	}
+}
+
+// IsQuietWindow reports whether t falls within the scheduled nightly shutdown (18:30-07:30) or Sunday.
+func (m *OfflineMonitor) IsQuietWindow(t time.Time) bool {
+	if !m.quietMode {
+		return false
+	}
+	local := t.In(m.loc)
+	if local.Weekday() == time.Sunday {
+		return true
+	}
+	mins := local.Hour()*60 + local.Minute()
+	return mins >= 18*60+30 || mins < 7*60+30
 }
 
 // Run starts the periodic node-liveness check until ctx is canceled.
@@ -50,13 +77,17 @@ func (m *OfflineMonitor) Run(ctx context.Context) {
 
 // CheckOnce scans all nodes and opens a deduplicated node_offline incident for stale nodes.
 func (m *OfflineMonitor) CheckOnce(ctx context.Context) {
+	now := m.nowFn().UTC()
+	if m.IsQuietWindow(now) {
+		return
+	}
+
 	nodes, err := m.store.ListNodes()
 	if err != nil {
 		slog.Error("offline monitor failed to list nodes", "error", err)
 		return
 	}
 
-	now := m.nowFn().UTC()
 	for _, n := range nodes {
 		if n.LastSeen.IsZero() {
 			continue
