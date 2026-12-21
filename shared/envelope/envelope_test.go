@@ -75,6 +75,29 @@ func TestSignAndVerify(t *testing.T) {
 	if _, err := Verify(signed, "vm100", map[string]*ecdsa.PublicKey{}, now); !errors.Is(err, ErrUntrustedDevice) {
 		t.Fatalf("expected ErrUntrustedDevice, got %v", err)
 	}
+
+	// Bad signature must fail
+	badSig := signed
+	badSig.SigB64 = base64.StdEncoding.EncodeToString([]byte("invalid-der"))
+	if _, err := Verify(badSig, "vm100", keys, now); !errors.Is(err, ErrInvalidSig) {
+		t.Fatalf("expected ErrInvalidSig, got %v", err)
+	}
+
+	// Invalid base64 must fail
+	badB64 := signed
+	badB64.PayloadB64 = "%%%not-base64%%%"
+	if _, err := Verify(badB64, "vm100", keys, now); !errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("expected ErrInvalidEnvelope, got %v", err)
+	}
+
+	// Future issued_at beyond skew must fail
+	futureEnv := env
+	futureEnv.IssuedAt = now.Add(10 * time.Minute)
+	futureEnv.ExpiresAt = now.Add(25 * time.Minute)
+	futureSigned, _ := Sign(futureEnv, priv)
+	if _, err := Verify(futureSigned, "vm100", keys, now); !errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("expected ErrInvalidEnvelope for future issued_at, got %v", err)
+	}
 }
 
 func TestParsePublicKeyPEMAndFingerprint(t *testing.T) {

@@ -2,6 +2,8 @@ package catalog
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -80,5 +82,40 @@ func TestRiskAndSelfImpacting(t *testing.T) {
 	}
 	if IsSelfImpacting("docker.restart", map[string]string{"container": "supabase-auth-1"}, al) {
 		t.Fatal("restarting supabase-auth should not be self-impacting")
+	}
+	if _, ok := GetSpec("docker.restart"); !ok {
+		t.Fatal("expected GetSpec(docker.restart) to exist")
+	}
+	if len(AllSpecs()) < 8 {
+		t.Fatalf("expected at least 8 specs, got %d", len(AllSpecs()))
+	}
+}
+
+func TestParseAndLoadAllowlist(t *testing.T) {
+	yamlData := `
+version: 1
+mode: dry_run
+node_id: vm100
+containers:
+  - "^supabase-auth-.*$"
+systemd_units: [docker, tailscaled]
+journal_vacuum_sizes: [200M, 500M, 1G]
+`
+	tmp := filepath.Join(t.TempDir(), "allowlist.yaml")
+	if err := os.WriteFile(tmp, []byte(yamlData), 0644); err != nil {
+		t.Fatal(err)
+	}
+	al, err := LoadAllowlistFile(tmp)
+	if err != nil {
+		t.Fatalf("LoadAllowlistFile failed: %v", err)
+	}
+	if al.NodeID != "vm100" || al.Mode != "dry_run" {
+		t.Fatalf("unexpected allowlist: %+v", al)
+	}
+	if _, err := ParseAllowlist([]byte("version: 2\nnode_id: vm100\n")); err == nil {
+		t.Fatal("expected unsupported version error")
+	}
+	if _, err := ParseAllowlist([]byte("version: 1\nmode: invalid\nnode_id: vm100\n")); err == nil {
+		t.Fatal("expected invalid mode error")
 	}
 }
