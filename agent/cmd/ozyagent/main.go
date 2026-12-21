@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -11,9 +12,11 @@ import (
 	"time"
 
 	"github.com/ozyshield/ozyshield-agent/internal/actions"
+	"github.com/ozyshield/ozyshield-agent/internal/breakglass"
 	"github.com/ozyshield/ozyshield-agent/internal/client"
 	"github.com/ozyshield/ozyshield-agent/internal/collect"
 	"github.com/ozyshield/ozyshield-agent/internal/config"
+	"github.com/ozyshield/ozyshield-agent/internal/deadman"
 	"github.com/ozyshield/ozyshield-agent/internal/discovery"
 	"github.com/ozyshield/ozyshield-agent/internal/filter"
 	"github.com/ozyshield/ozyshield-agent/internal/heartbeat"
@@ -71,6 +74,28 @@ func main() {
 
 	if cfg.Mode == "pve" {
 		pveWatcher = watch.NewPVEWatcher([]string{"100"})
+		dm := deadman.NewSwitch(cfg.ServerURL, "100", os.Getenv("OZY_FCM_SA_FILE"), os.Getenv("OZY_FCM_TOKENS_FILE"))
+		go dm.Run(ctx, deadman.DefaultInterval)
+
+		bgAddr := os.Getenv("OZY_BREAKGLASS_ADDR")
+		if bgAddr == "" {
+			bgAddr = "100.86.96.123:8443"
+		}
+		bg := breakglass.NewServer(bgAddr, "/etc/ozyshield/trusted_devices.d", "/etc/ozyshield/owner_totp.secret", dm)
+		go func() {
+			certFile := os.Getenv("OZY_BREAKGLASS_CERT")
+			keyFile := os.Getenv("OZY_BREAKGLASS_KEY")
+			srv := &http.Server{Addr: bgAddr, Handler: bg.Handler(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second}
+			var err error
+			if certFile != "" && keyFile != "" {
+				err = srv.ListenAndServeTLS(certFile, keyFile)
+			} else {
+				err = srv.ListenAndServe()
+			}
+			if err != nil && err != http.ErrServerClosed {
+				slog.Warn("breakglass listener stopped", "error", err)
+			}
+		}()
 	} else {
 		dockerWatcher = watch.NewDockerWatcher(cfg.DockerProxyURL, cfg.DockerIgnore...)
 	}
