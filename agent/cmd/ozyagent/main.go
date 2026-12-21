@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -9,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ozyshield/ozyshield-agent/internal/actions"
 	"github.com/ozyshield/ozyshield-agent/internal/client"
 	"github.com/ozyshield/ozyshield-agent/internal/collect"
 	"github.com/ozyshield/ozyshield-agent/internal/config"
@@ -16,10 +18,26 @@ import (
 	"github.com/ozyshield/ozyshield-agent/internal/filter"
 	"github.com/ozyshield/ozyshield-agent/internal/heartbeat"
 	"github.com/ozyshield/ozyshield-agent/internal/monitor"
+	"github.com/ozyshield/ozyshield-agent/internal/trust"
 	"github.com/ozyshield/ozyshield-agent/internal/watch"
 )
 
 func main() {
+	if len(os.Args) >= 4 && os.Args[1] == "trust-device" {
+		pemBytes, err := os.ReadFile(os.Args[3])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "read pubkey: %v\n", err)
+			os.Exit(1)
+		}
+		fp, err := trust.TrustDeviceFile("/etc/ozyshield/trusted_devices.d", os.Args[2], pemBytes)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "trust-device: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Trusted device %s (fingerprint: %s)\n", os.Args[2], fp)
+		return
+	}
+
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
 	slog.Info("starting ozyshield agent")
 
@@ -38,9 +56,12 @@ func main() {
 		slog.Warn("failed to report discovery", "error", err)
 	}
 
-	// 2. Heartbeat every 30s
+	// 2. Heartbeat every 30s & action long-poll puller
 	hb := heartbeat.NewSender(cfg.ServerURL, cfg.ClientToken, cfg.NodeID, cfg.AgentVersion, cfg.Mode, cfg.AllowlistPath)
 	go hb.Run(ctx, heartbeat.DefaultInterval)
+
+	puller := actions.NewPuller(cfg.ServerURL, cfg.ClientToken, cfg.NodeID, "/etc/ozyshield/trusted_devices.d", cfg.DockerProxyURL)
+	go puller.Run(ctx)
 
 	// 3. Watchers + context collector
 	collector := collect.NewCollector(cfg.DockerProxyURL)
