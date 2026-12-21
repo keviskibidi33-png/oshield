@@ -2,10 +2,12 @@ package config
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strings"
 )
 
+// Config holds central server runtime configuration loaded from environment variables.
 type Config struct {
 	Port              string
 	AdminEmail        string
@@ -16,24 +18,50 @@ type Config struct {
 	JWTSecret         string
 	SessionTimeoutMin int
 	SeedData          bool
+	DatabaseURL       string
+	CORSOrigins       []string
 }
 
+// Load reads .env (if present) and populates Config from environment variables.
 func Load() *Config {
 	loadEnvFile()
+
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" && os.Getenv("POSTGRES_HOST") != "" {
+		pgUser := getEnv("POSTGRES_USER", "ozyshield")
+		pgPass := getEnv("POSTGRES_PASSWORD", "")
+		pgHost := getEnv("POSTGRES_HOST", "localhost")
+		pgPort := getEnv("POSTGRES_PORT", "5432")
+		pgDB := getEnv("POSTGRES_DB", "ozyshield")
+		pgSSL := getEnv("POSTGRES_SSLMODE", "disable")
+		dbURL = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s", pgUser, pgPass, pgHost, pgPort, pgDB, pgSSL)
+	}
+
+	corsRaw := getEnv("OZY_CORS_ORIGINS", "https://localhost,capacitor://localhost")
+	var corsOrigins []string
+	for _, o := range strings.Split(corsRaw, ",") {
+		o = strings.TrimSpace(o)
+		if o != "" {
+			corsOrigins = append(corsOrigins, o)
+		}
+	}
 
 	return &Config{
 		Port:              getEnv("OZY_PORT", "8080"),
 		AdminEmail:        getEnv("OZY_ADMIN_EMAIL", ""),
 		AdminPassword:     getEnv("OZY_ADMIN_PASSWORD", ""),
 		AuthToken:         getEnv("OZY_AUTH_TOKEN", ""),
-		EnableRegister:    getEnv("OZY_ENABLE_REGISTRATION", "true") == "true",
+		EnableRegister:    getEnv("OZY_ENABLE_REGISTRATION", "false") == "true",
 		DefaultRole:       getEnv("OZY_DEFAULT_ROLE", "member"),
 		JWTSecret:         getEnv("OZY_JWT_SECRET", ""),
-		SessionTimeoutMin: 60,
+		SessionTimeoutMin: 10,
 		SeedData:          getEnv("OZY_SEED_DATA", "false") == "true",
+		DatabaseURL:       dbURL,
+		CORSOrigins:       corsOrigins,
 	}
 }
 
+// Validate checks that required security and admin configuration values are present.
 func (c *Config) Validate() []string {
 	var errs []string
 	if c.AdminEmail == "" {
@@ -41,9 +69,6 @@ func (c *Config) Validate() []string {
 	}
 	if c.AdminPassword == "" {
 		errs = append(errs, "OZY_ADMIN_PASSWORD is required")
-	}
-	if c.AuthToken == "" {
-		errs = append(errs, "OZY_AUTH_TOKEN is required")
 	}
 	if c.JWTSecret == "" {
 		errs = append(errs, "OZY_JWT_SECRET is required")

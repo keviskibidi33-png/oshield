@@ -1,27 +1,34 @@
 package main
 
 import (
+	"context"
 	"flag"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/ozyshield/ozyshield-server/internal/api"
 	"github.com/ozyshield/ozyshield-server/internal/config"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
+	"github.com/ozyshield/ozyshield-server/internal/store/postgres"
 )
 
 func main() {
-	log.Println("Starting OzyShield Central Server...")
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
+	slog.Info("starting ozyshield central server")
 
 	cfg := config.Load()
-
 	if errs := cfg.Validate(); len(errs) > 0 {
 		for _, e := range errs {
-			log.Printf("  [ERROR] %s", e)
+			slog.Error("configuration error", "detail", e)
 		}
-		log.Fatal("Fix the above configuration errors and restart.")
+		os.Exit(1)
 	}
 
 	portFlag := flag.String("port", cfg.Port, "Port to listen on")
@@ -35,13 +42,29 @@ func main() {
 		port = p
 	}
 
-	store := db.NewMemoryStore()
-	cache := engine.NewDiagnosticsCache()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
+	var store db.Store
+	if cfg.DatabaseURL != "" {
+		pgStore, err := postgres.Open(ctx, cfg.DatabaseURL)
+		if err != nil {
+			slog.Error("failed to initialize postgresql store", "error", err)
+			os.Exit(1)
+		}
+		defer pgStore.Close()
+		store = pgStore
+		slog.Info("postgresql store connected and migrated")
+	} else {
+		slog.Warn("DATABASE_URL not set; running with ephemeral in-memory store")
+		store = db.NewMemoryStore()
+	}
+
+	cache := engine.NewDiagnosticsCache()
 	preseedDiagnostics(cache)
 
 	if cfg.SeedData {
-		log.Println("[Server] Seeding demo data (OZY_SEED_DATA=true)")
+		slog.Info("seeding demo data")
 		seedMockData(store)
 	}
 
@@ -49,14 +72,33 @@ func main() {
 	mux := http.NewServeMux()
 	api.RegisterRoutes(mux, serverAPI)
 
-	serverAddr := ":" + port
-	log.Printf("OzyShield Server listening on http://localhost%s", serverAddr)
-	log.Printf("   Admin: %s", cfg.AdminEmail)
-	log.Printf("   Token: %s", cfg.AuthToken)
-	log.Printf("   Registration: %v", cfg.EnableRegister)
-	log.Printf("   Seed data: %v", cfg.SeedData)
-	if err := http.ListenAndServe(serverAddr, mux); err != nil {
-		log.Fatalf("Fatal: Failed to start web server: %v", err)
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      35 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		slog.Info("http server listening",
+			"addr", srv.Addr,
+			"registration_enabled", cfg.EnableRegister,
+			"seed_data", cfg.SeedData,
+		)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("http server error", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	<-ctx.Done()
+	slog.Info("shutting down http server")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		slog.Error("graceful shutdown failed", "error", err)
 	}
 }
 
@@ -79,7 +121,7 @@ func preseedDiagnostics(cache *engine.DiagnosticsCache) {
 			Cause: "Nginx cannot communicate with the upstream application server because it is down or not listening on the socket.",
 			Steps: []string{
 				"Check the upstream backend service status (e.g. systemctl status php8.2-fpm).",
-				"Verify the unix socket path or IP/port configured in the nginx upstream section.",
+				"Verify the unix socket path or IP/puerto configured in the nginx upstream section.",
 				"Inspect backend upstream error logs to determine why it is not responding.",
 			},
 		},
@@ -99,30 +141,5 @@ func seedMockData(store db.Store) {
 			"redis":      "inactive",
 		},
 	}
-	node2 := db.Node{
-		NodeID:   "vm-frontend-nginx",
-		Name:     "web-frontend-nginx",
-		OS:       "linux",
-		Platform: "amd64",
-		CPUCount: 2,
-		Services: map[string]string{
-			"nginx":   "active",
-			"docker":  "active",
-			"apache2": "not_found",
-		},
-	}
-	store.RegisterNode(node1)
-	store.RegisterNode(node2)
-
-	diag := engine.AnalyzeLog("[CRITICAL] postgresql database query failed: lock timeout after 10000ms. transaction blocked.", "postgresql")
-	inc := db.Incident{
-		ID:          "inc_seed_001",
-		NodeID:      "vm-primary-postgres",
-		LogLine:     "[CRITICAL] postgresql database query failed: lock timeout after 10000ms. transaction blocked.",
-		Service:     "postgresql",
-		Diagnosis:   diag.Cause,
-		Remediation: diag.Steps,
-		Status:      "critical",
-	}
-	store.AddIncident(inc)
+	_ = store.RegisterNode(node1)
 }

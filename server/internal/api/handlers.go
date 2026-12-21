@@ -1,42 +1,86 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/ozyshield/ozyshield-server/internal/auth"
 	"github.com/ozyshield/ozyshield-server/internal/config"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
 )
 
-// ServerAPI encapsulates the store and diagnostics cache for API handlers.
+// ServerAPI encapsulates the store, auth token manager, and diagnostics cache for API handlers.
 type ServerAPI struct {
-	Store db.Store
-	Cache *engine.DiagnosticsCache
-	teams *TeamStore
-	users *UserStore
-	Cfg   *config.Config
+	Store     db.Store
+	Cache     *engine.DiagnosticsCache
+	Tokens    *auth.TokenManager
+	teams     *TeamStore
+	Cfg       *config.Config
+	StartedAt time.Time
 }
 
-// NewServerAPI initializes a ServerAPI instance.
+// NewServerAPI initializes a ServerAPI instance and ensures the configured owner account exists.
 func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Config) *ServerAPI {
-	return &ServerAPI{
-		Store: store,
-		Cache: cache,
-		teams: NewTeamStore(),
-		users: NewUserStore(cfg),
-		Cfg:   cfg,
+	if cfg == nil {
+		cfg = &config.Config{DefaultRole: auth.RoleMember}
+	}
+	api := &ServerAPI{
+		Store:     store,
+		Cache:     cache,
+		Tokens:    auth.NewTokenManager(cfg.JWTSecret),
+		teams:     NewTeamStore(),
+		Cfg:       cfg,
+		StartedAt: time.Now().UTC(),
+	}
+	api.ensureOwnerUser()
+	return api
+}
+
+func (api *ServerAPI) ensureOwnerUser() {
+	if api.Cfg.AdminEmail == "" || api.Cfg.AdminPassword == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	email := strings.TrimSpace(strings.ToLower(api.Cfg.AdminEmail))
+	if _, found, err := api.Store.GetUserByEmail(ctx, email); err == nil && found {
+		return
+	}
+	hash, err := auth.HashPassword(api.Cfg.AdminPassword)
+	if err != nil {
+		slog.Error("failed to hash owner password", "error", err)
+		return
+	}
+	if err := api.Store.UpsertUser(ctx, db.UserRecord{
+		ID:           "owner-001",
+		Name:         "Owner",
+		Email:        email,
+		PasswordHash: hash,
+		Role:         auth.RoleOwner,
+	}); err != nil {
+		slog.Error("failed to seed owner user", "error", err)
 	}
 }
 
-// GetInstallScript serves the install.sh script dynamically, injecting the token if provided.
+// GetHealth returns basic service liveness and uptime.
+func (api *ServerAPI) GetHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":         "ok",
+		"version":        "0.2.0",
+		"uptime_seconds": int(time.Since(api.StartedAt).Seconds()),
+	})
+}
+
+// GetInstallScript serves the install.sh script without embedding secrets in URLs.
 func (api *ServerAPI) GetInstallScript(w http.ResponseWriter, r *http.Request) {
-	// Look for install.sh in root folder, or one level up
 	installPath := "install.sh"
 	if _, err := os.Stat(installPath); os.IsNotExist(err) {
 		installPath = filepath.Join("..", "install.sh")
@@ -44,32 +88,20 @@ func (api *ServerAPI) GetInstallScript(w http.ResponseWriter, r *http.Request) {
 
 	content, err := os.ReadFile(installPath)
 	if err != nil {
-		w.Header().Set("Content-Type", "text/plain")
-		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte("Error: Universal install.sh script not found on server disk."))
+		writeAPIError(w, http.StatusNotFound, "install.sh not found on server")
 		return
-	}
-
-	script := string(content)
-
-	// Bake token dynamically if provided in query ?token=YOUR_TOKEN
-	token := r.URL.Query().Get("token")
-	if token != "" {
-		// Clean and replace the placeholder OZY_CLIENT_TOKEN="" in the script
-		script = strings.Replace(script, `OZY_CLIENT_TOKEN=""`, `OZY_CLIENT_TOKEN="`+token+`"`, 1)
 	}
 
 	w.Header().Set("Content-Type", "text/x-shellscript")
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(script))
+	_, _ = w.Write(content)
 }
 
-// RegisterDiscovery registers VM system mapping metrics sent by the agent.
+// RegisterDiscovery registers VM system mapping metrics sent by an authenticated agent.
 func (api *ServerAPI) RegisterDiscovery(w http.ResponseWriter, r *http.Request) {
 	type DiscoveryPayload struct {
-		ClientToken string `json:"client_token"`
-		NodeID      string `json:"node_id"`
-		SystemMap   struct {
+		NodeID    string `json:"node_id"`
+		SystemMap struct {
 			Hostname  string            `json:"hostname"`
 			OS        string            `json:"os"`
 			Platform  string            `json:"platform"`
@@ -81,12 +113,16 @@ func (api *ServerAPI) RegisterDiscovery(w http.ResponseWriter, r *http.Request) 
 
 	var payload DiscoveryPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, "Invalid JSON payload: "+err.Error(), http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "invalid json payload")
 		return
 	}
 
+	authNodeID, _ := auth.AgentNodeFromContext(r.Context())
 	if payload.NodeID == "" {
-		http.Error(w, "Missing node_id parameter", http.StatusBadRequest)
+		payload.NodeID = authNodeID
+	}
+	if payload.NodeID == "" || (authNodeID != "" && payload.NodeID != authNodeID) {
+		writeAPIError(w, http.StatusForbidden, "node_id mismatch")
 		return
 	}
 
@@ -100,51 +136,50 @@ func (api *ServerAPI) RegisterDiscovery(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := api.Store.RegisterNode(node); err != nil {
-		http.Error(w, "Failed to register node: "+err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, "failed to register node")
 		return
 	}
 
-	log.Printf("[Server] Registered discovery mapping for Node ID: %s (OS: %s)", node.NodeID, node.OS)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": "registered"})
+	slog.Info("node discovery registered", "node_id", node.NodeID, "os", node.OS)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "registered"})
 }
 
-// IngestTelemetry receives log error strings, runs the cache search, invokes diagnosis, and records incidents.
+// IngestTelemetry receives sanitized log error strings, diagnoses them, and records incidents.
 func (api *ServerAPI) IngestTelemetry(w http.ResponseWriter, r *http.Request) {
 	type TelemetryPayload struct {
-		ClientToken string    `json:"client_token"`
-		NodeID      string    `json:"node_id"`
-		LogLine     string    `json:"log_line"`
-		Service     string    `json:"service"`
-		Timestamp   time.Time `json:"timestamp"`
+		NodeID    string    `json:"node_id"`
+		LogLine   string    `json:"log_line"`
+		Service   string    `json:"service"`
+		Timestamp time.Time `json:"timestamp"`
 	}
 
 	var payload TelemetryPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, "Invalid JSON payload: "+err.Error(), http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "invalid json payload")
 		return
 	}
 
+	authNodeID, _ := auth.AgentNodeFromContext(r.Context())
+	if payload.NodeID == "" {
+		payload.NodeID = authNodeID
+	}
 	if payload.NodeID == "" || payload.LogLine == "" {
-		http.Error(w, "Missing node_id or log_line parameters", http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "missing node_id or log_line")
+		return
+	}
+	if authNodeID != "" && payload.NodeID != authNodeID {
+		writeAPIError(w, http.StatusForbidden, "node_id mismatch")
 		return
 	}
 
-	// 1. Check if diagnosis is cached
 	diag, found := api.Cache.Get(payload.LogLine)
 	if !found {
-		// Log cache miss and trigger analysis engine
-		log.Printf("[Server] Cache miss for log line: %s. Performing analysis...", payload.LogLine[:min(len(payload.LogLine), 40)])
+		slog.Info("diagnostics cache miss", "node_id", payload.NodeID, "service", payload.Service)
 		diag = engine.AnalyzeLog(payload.LogLine, payload.Service)
 		api.Cache.Set(payload.LogLine, diag)
-	} else {
-		log.Printf("[Server] Cache hit for log line: %s. Serving cached diagnosis.", payload.LogLine[:min(len(payload.LogLine), 40)])
 	}
 
-	// 2. Generate Incident Record
-	incidentID := "inc_" + time.Now().Format("20060102150405") + "_" + strings.ToLower(payload.NodeID[:min(len(payload.NodeID), 4)])
+	incidentID := "inc_" + time.Now().UTC().Format("20060102150405") + "_" + strings.ToLower(payload.NodeID[:min(len(payload.NodeID), 4)])
 	incident := db.Incident{
 		ID:          incidentID,
 		NodeID:      payload.NodeID,
@@ -156,51 +191,41 @@ func (api *ServerAPI) IngestTelemetry(w http.ResponseWriter, r *http.Request) {
 		Timestamp:   payload.Timestamp,
 	}
 
-	// 3. Register incident in DB
 	savedIncident, err := api.Store.AddIncident(incident)
 	if err != nil {
-		http.Error(w, "Failed to save incident: "+err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, "failed to save incident")
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(savedIncident)
+	writeJSON(w, http.StatusAccepted, savedIncident)
 }
 
-// ListNodes serves a list of all registered VM nodes.
+// ListNodes serves all registered nodes.
 func (api *ServerAPI) ListNodes(w http.ResponseWriter, r *http.Request) {
 	nodes, err := api.Store.ListNodes()
 	if err != nil {
-		http.Error(w, "Failed to list nodes: "+err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, "failed to list nodes")
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(nodes)
+	writeJSON(w, http.StatusOK, nodes)
 }
 
-// ListIncidents serves a list of all telemetry incidents.
+// ListIncidents serves all telemetry incidents.
 func (api *ServerAPI) ListIncidents(w http.ResponseWriter, r *http.Request) {
 	incidents, err := api.Store.ListIncidents()
 	if err != nil {
-		http.Error(w, "Failed to list incidents: "+err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, "failed to list incidents")
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(incidents)
+	writeJSON(w, http.StatusOK, incidents)
 }
 
-// SimulateCrash acts as a webhook helper, allowing the dashboard web frontend to trigger a mock telemetry crash.
+// SimulateCrash triggers a mock telemetry incident for testing (owner only).
 func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
-	log.Println("[Server] Received manual simulation request: database_lock_timeout")
-
-	// Trigger mock postgresql telemetry log
 	logLine := "[CRITICAL] postgresql database query failed: lock timeout after 10000ms. transaction blocked."
 	diag := engine.AnalyzeLog(logLine, "postgresql")
 
-	incidentID := "inc_sim_" + time.Now().Format("150405")
+	incidentID := "inc_sim_" + time.Now().UTC().Format("150405")
 	incident := db.Incident{
 		ID:          incidentID,
 		NodeID:      "vm-primary-postgres",
@@ -209,54 +234,48 @@ func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
 		Diagnosis:   diag.Cause,
 		Remediation: diag.Steps,
 		Status:      "critical",
-		Timestamp:   time.Now(),
+		Timestamp:   time.Now().UTC(),
 	}
 
 	savedIncident, err := api.Store.AddIncident(incident)
 	if err != nil {
-		http.Error(w, "Failed to save simulated incident: "+err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, "failed to save simulated incident")
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(savedIncident)
+	writeJSON(w, http.StatusOK, savedIncident)
 }
 
-// UpdateIncidentStatus allows changing an incident's status (acknowledged, resolved, annulled).
+// UpdateIncidentStatus updates an incident's workflow status.
 func (api *ServerAPI) UpdateIncidentStatus(w http.ResponseWriter, r *http.Request) {
 	type StatusPayload struct {
 		Status string `json:"status"`
 	}
-
 	var payload StatusPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, "Invalid JSON payload: "+err.Error(), http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "invalid json payload")
 		return
 	}
-
-	if payload.Status != "acknowledged" && payload.Status != "resolved" && payload.Status != "critical" && payload.Status != "annulled" {
-		http.Error(w, "Invalid status. Must be: critical, acknowledged, resolved, or annulled", http.StatusBadRequest)
+	switch payload.Status {
+	case "acknowledged", "resolved", "critical", "annulled":
+	default:
+		writeAPIError(w, http.StatusBadRequest, "invalid status")
 		return
 	}
 
 	incidentID := r.PathValue("id")
 	if incidentID == "" {
-		http.Error(w, "Missing incident ID", http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "missing incident id")
 		return
 	}
 
 	updated, err := api.Store.UpdateIncident(incidentID, payload.Status)
 	if err != nil {
-		http.Error(w, "Incident not found: "+err.Error(), http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "incident not found")
 		return
 	}
 
-	log.Printf("[Server] Incident %s status updated to '%s'", incidentID, payload.Status)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(updated)
+	slog.Info("incident status updated", "incident_id", incidentID, "status", payload.Status)
+	writeJSON(w, http.StatusOK, updated)
 }
 
 // AssignIncidentToTeam assigns an incident to a specific team.
@@ -264,35 +283,34 @@ func (api *ServerAPI) AssignIncidentToTeam(w http.ResponseWriter, r *http.Reques
 	type TeamPayload struct {
 		Team string `json:"team"`
 	}
-
 	var payload TeamPayload
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, "Invalid JSON payload: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if payload.Team == "" {
-		http.Error(w, "Missing team name", http.StatusBadRequest)
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Team == "" {
+		writeAPIError(w, http.StatusBadRequest, "missing team name")
 		return
 	}
 
 	incidentID := r.PathValue("id")
 	if incidentID == "" {
-		http.Error(w, "Missing incident ID", http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "missing incident id")
 		return
 	}
 
 	updated, err := api.Store.UpdateIncidentTeam(incidentID, payload.Team)
 	if err != nil {
-		http.Error(w, "Incident not found: "+err.Error(), http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "incident not found")
 		return
 	}
+	writeJSON(w, http.StatusOK, updated)
+}
 
-	log.Printf("[Server] Incident %s assigned to team '%s'", incidentID, payload.Team)
-
+func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(updated)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeAPIError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
 }
 
 func min(a, b int) int {

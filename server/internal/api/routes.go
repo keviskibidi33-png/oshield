@@ -2,59 +2,96 @@ package api
 
 import (
 	"net/http"
+	"strings"
+	"time"
+
+	"github.com/ozyshield/ozyshield-server/internal/auth"
 )
 
-// RegisterRoutes binds our endpoints to the Go 1.22+ standard multiplexer.
+const maxRequestBodyBytes = 1 << 20 // 1 MiB
+
+// RegisterRoutes binds all endpoints with explicit authentication and CORS policies.
 func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
-	// 1. Agent-facing endpoints
-	mux.HandleFunc("GET /v1/install.sh", corsMiddleware(api.GetInstallScript))
-	mux.HandleFunc("POST /v1/discovery", corsMiddleware(api.RegisterDiscovery))
-	mux.HandleFunc("POST /v1/telemetry", corsMiddleware(api.IngestTelemetry))
+	loginLimiter := auth.NewRateLimiter(10, time.Minute)
+	cors := api.corsMiddleware()
+	maxBody := auth.MaxBody(maxRequestBodyBytes)
 
-	// 2. Client Dashboard-facing endpoints
-	mux.HandleFunc("GET /v1/nodes", corsMiddleware(api.ListNodes))
-	mux.HandleFunc("GET /v1/incidents", corsMiddleware(api.ListIncidents))
-	mux.HandleFunc("PUT /v1/incidents/{id}", corsMiddleware(api.UpdateIncidentStatus))
-	mux.HandleFunc("PUT /v1/incidents/{id}/team", corsMiddleware(api.AssignIncidentToTeam))
-	mux.HandleFunc("POST /v1/simulate-crash", corsMiddleware(api.SimulateCrash))
+	requireAnyUser := auth.RequireUser(api.Tokens, auth.RoleOwner, auth.RoleMember)
+	requireOwner := auth.RequireUser(api.Tokens, auth.RoleOwner)
+	requireAgent := auth.RequireAgent(api.Store)
 
-	// 3. Teams endpoints
-	mux.HandleFunc("GET /v1/teams", corsMiddleware(api.ListTeams))
-	mux.HandleFunc("POST /v1/teams", corsMiddleware(api.CreateTeam))
-	mux.HandleFunc("PUT /v1/teams/{id}", corsMiddleware(api.UpdateTeam))
-	mux.HandleFunc("DELETE /v1/teams/{id}", corsMiddleware(api.DeleteTeam))
+	// 1. Public health & auth endpoints (no unauthenticated admin/data routes)
+	mux.HandleFunc("GET /v1/health", chain(api.GetHealth, cors))
+	mux.HandleFunc("GET /v1/config", chain(api.GetConfig, cors))
+	mux.HandleFunc("POST /v1/auth/login", chain(api.Login, cors, maxBody, loginLimiter.Limit))
+	mux.HandleFunc("POST /v1/auth/refresh", chain(api.RefreshSession, cors, maxBody, loginLimiter.Limit))
+	mux.HandleFunc("POST /v1/auth/logout", chain(api.Logout, cors, maxBody))
 
-	// 5. Users endpoints
-	mux.HandleFunc("POST /v1/auth/login", corsMiddleware(api.Login))
-	mux.HandleFunc("POST /v1/auth/validate", corsMiddleware(api.ValidateToken))
-	mux.HandleFunc("GET /v1/config", corsMiddleware(api.GetConfig))
-	mux.HandleFunc("GET /v1/users", corsMiddleware(api.ListUsers))
-	mux.HandleFunc("GET /v1/users/me", corsMiddleware(api.GetCurrentUser))
-	mux.HandleFunc("POST /v1/users/switch", corsMiddleware(api.SwitchUser))
-	mux.HandleFunc("POST /v1/users", corsMiddleware(api.CreateUser))
-	mux.HandleFunc("PUT /v1/users/{id}", corsMiddleware(api.UpdateUser))
-	mux.HandleFunc("DELETE /v1/users/{id}", corsMiddleware(api.DeleteUser))
+	// 2. Authenticated user session & TOTP endpoints
+	mux.HandleFunc("POST /v1/auth/validate", chain(api.ValidateToken, cors, requireAnyUser))
+	mux.HandleFunc("POST /v1/auth/totp/enroll", chain(api.EnrollTOTP, cors, requireOwner))
+	mux.HandleFunc("POST /v1/auth/totp/verify", chain(api.VerifyTOTPEnrollment, cors, maxBody, requireOwner))
 
-	// 5. Invitations endpoints
-	mux.HandleFunc("GET /v1/invitations", corsMiddleware(api.ListInvitations))
-	mux.HandleFunc("POST /v1/invitations", corsMiddleware(api.CreateInvitation))
-	mux.HandleFunc("PUT /v1/invitations/{id}", corsMiddleware(api.RespondInvitation))
+	// 3. Agent-facing endpoints (per-node Bearer token)
+	mux.HandleFunc("POST /v1/discovery", chain(api.RegisterDiscovery, cors, maxBody, requireAgent))
+	mux.HandleFunc("POST /v1/telemetry", chain(api.IngestTelemetry, cors, maxBody, requireAgent))
+
+	// 4. Dashboard / mobile app endpoints (authenticated users)
+	mux.HandleFunc("GET /v1/install.sh", chain(api.GetInstallScript, cors, requireOwner))
+	mux.HandleFunc("GET /v1/nodes", chain(api.ListNodes, cors, requireAnyUser))
+	mux.HandleFunc("GET /v1/incidents", chain(api.ListIncidents, cors, requireAnyUser))
+	mux.HandleFunc("PUT /v1/incidents/{id}", chain(api.UpdateIncidentStatus, cors, maxBody, requireOwner))
+	mux.HandleFunc("PUT /v1/incidents/{id}/team", chain(api.AssignIncidentToTeam, cors, maxBody, requireOwner))
+	mux.HandleFunc("POST /v1/simulate-crash", chain(api.SimulateCrash, cors, requireOwner))
+
+	// 5. Teams (owner manages, members can read)
+	mux.HandleFunc("GET /v1/teams", chain(api.ListTeams, cors, requireAnyUser))
+	mux.HandleFunc("POST /v1/teams", chain(api.CreateTeam, cors, maxBody, requireOwner))
+	mux.HandleFunc("PUT /v1/teams/{id}", chain(api.UpdateTeam, cors, maxBody, requireOwner))
+	mux.HandleFunc("DELETE /v1/teams/{id}", chain(api.DeleteTeam, cors, requireOwner))
+
+	// 6. Users & Audit (owner only)
+	mux.HandleFunc("GET /v1/users", chain(api.ListUsers, cors, requireOwner))
+	mux.HandleFunc("GET /v1/users/me", chain(api.GetCurrentUser, cors, requireAnyUser))
+	mux.HandleFunc("POST /v1/users", chain(api.CreateUser, cors, maxBody, requireOwner))
+	mux.HandleFunc("DELETE /v1/users/{id}", chain(api.DeleteUser, cors, requireOwner))
+	mux.HandleFunc("GET /v1/audit", chain(api.ListAuditLogs, cors, requireOwner))
 }
 
-// corsMiddleware injects standard CORS headers to permit local and production frontend origins to fetch data.
-func corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Allow any origin for development/local integration flexibility.
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-
-		// Handle preflight OPTIONS requests directly
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-
-		next(w, r)
+func chain(h http.HandlerFunc, mws ...func(http.HandlerFunc) http.HandlerFunc) http.HandlerFunc {
+	for i := len(mws) - 1; i >= 0; i-- {
+		h = mws[i](h)
 	}
+	return h
+}
+
+func (api *ServerAPI) corsMiddleware() func(http.HandlerFunc) http.HandlerFunc {
+	return func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			if origin != "" && api.isAllowedOrigin(origin) {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Vary", "Origin")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			}
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next(w, r)
+		}
+	}
+}
+
+func (api *ServerAPI) isAllowedOrigin(origin string) bool {
+	if strings.HasPrefix(origin, "https://") && strings.HasSuffix(origin, ".ts.net") {
+		return true
+	}
+	for _, allowed := range api.Cfg.CORSOrigins {
+		if origin == allowed {
+			return true
+		}
+	}
+	return false
 }
