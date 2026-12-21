@@ -37,6 +37,16 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("POST /v1/telemetry", chain(api.IngestTelemetry, cors, maxBody, requireAgent))
 	mux.HandleFunc("POST /v1/agent/heartbeat", chain(api.Heartbeat, cors, maxBody, requireAgent))
 	mux.HandleFunc("POST /v1/agent/incidents", chain(api.ReportAgentIncident, cors, maxBody, requireAgent))
+	mux.HandleFunc("GET /v1/agent/actions", chain(api.PullAgentActions, cors, requireAgent))
+	mux.HandleFunc("POST /v1/agent/actions/{id}/result", chain(api.ReportActionResult, cors, maxBody, requireAgent))
+
+	// 3b. Device enrollment, FCM, and HITL approvals (owner only)
+	mux.HandleFunc("POST /v1/devices/enroll/start", chain(api.StartDeviceEnroll, cors, requireOwner))
+	mux.HandleFunc("POST /v1/devices/enroll/complete", chain(api.CompleteDeviceEnroll, cors, maxBody, requireOwner))
+	mux.HandleFunc("GET /v1/devices", chain(api.ListDevices, cors, requireOwner))
+	mux.HandleFunc("POST /v1/devices/fcm", chain(api.RegisterFCMToken, cors, maxBody, requireAnyUser))
+	mux.HandleFunc("POST /v1/approvals", chain(api.SubmitApproval, cors, maxBody, requireOwner))
+	mux.HandleFunc("POST /v1/approvals/{id}/reject", chain(api.RejectApproval, cors, requireOwner))
 
 	// 4. Dashboard / mobile app endpoints (authenticated users)
 	mux.HandleFunc("GET /v1/install.sh", chain(api.GetInstallScript, cors, requireOwner))

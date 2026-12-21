@@ -14,17 +14,21 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/config"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
+	"github.com/ozyshield/ozyshield-server/internal/notify"
+	"github.com/ozyshield/ozyshield-server/internal/remediation"
 )
 
-// ServerAPI encapsulates the store, auth token manager, diagnoser, and diagnostics cache for API handlers.
+// ServerAPI encapsulates the store, auth token manager, diagnoser, remediation service, and cache.
 type ServerAPI struct {
-	Store     db.Store
-	Cache     *engine.DiagnosticsCache
-	Diagnoser engine.Diagnoser
-	Tokens    *auth.TokenManager
-	teams     *TeamStore
-	Cfg       *config.Config
-	StartedAt time.Time
+	Store       db.Store
+	Cache       *engine.DiagnosticsCache
+	Diagnoser   engine.Diagnoser
+	Notifier    notify.Notifier
+	Remediation *remediation.Service
+	Tokens      *auth.TokenManager
+	teams       *TeamStore
+	Cfg         *config.Config
+	StartedAt   time.Time
 }
 
 // NewServerAPI initializes a ServerAPI instance and ensures the configured owner account exists.
@@ -32,14 +36,18 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 	if cfg == nil {
 		cfg = &config.Config{DefaultRole: auth.RoleMember}
 	}
+	diag := engine.NewDefaultDiagnoser()
+	notif := notify.NewDefaultNotifier()
 	api := &ServerAPI{
-		Store:     store,
-		Cache:     cache,
-		Diagnoser: engine.NewDefaultDiagnoser(),
-		Tokens:    auth.NewTokenManager(cfg.JWTSecret),
-		teams:     NewTeamStore(),
-		Cfg:       cfg,
-		StartedAt: time.Now().UTC(),
+		Store:       store,
+		Cache:       cache,
+		Diagnoser:   diag,
+		Notifier:    notif,
+		Remediation: remediation.NewService(store, diag, notif),
+		Tokens:      auth.NewTokenManager(cfg.JWTSecret),
+		teams:       NewTeamStore(),
+		Cfg:         cfg,
+		StartedAt:   time.Now().UTC(),
 	}
 	api.ensureOwnerUser()
 	return api

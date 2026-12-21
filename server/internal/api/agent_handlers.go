@@ -92,18 +92,21 @@ func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request
 
 	tok, _ := auth.RandomToken(6)
 	inc := db.Incident{
-		ID:          "inc_" + time.Now().UTC().Format("20060102150405") + "_" + strings.ToLower(tok),
-		NodeID:      p.NodeID,
-		Fingerprint: fingerprint,
-		Kind:        p.Kind,
-		Resource:    p.Resource,
-		LogLine:     p.LogLine,
-		ContextLogs: p.ContextLogs,
-		Service:     p.Service,
-		Diagnosis:   diag.Cause,
-		Remediation: diag.Evidence,
-		Status:      "diagnosed",
-		Timestamp:   p.Timestamp,
+		ID:             "inc_" + time.Now().UTC().Format("20060102150405") + "_" + strings.ToLower(tok),
+		NodeID:         p.NodeID,
+		Fingerprint:    fingerprint,
+		Kind:           p.Kind,
+		Resource:       p.Resource,
+		LogLine:        p.LogLine,
+		ContextLogs:    p.ContextLogs,
+		Service:        p.Service,
+		Diagnosis:      diag.Cause,
+		Remediation:    diag.Evidence,
+		ProposedAction: diag.ActionID,
+		ProposedParams: diag.Params,
+		ManualOnly:     diag.ManualOnly,
+		Status:         "diagnosed",
+		Timestamp:      p.Timestamp,
 	}
 
 	saved, created, err := api.Store.UpsertIncidentByFingerprint(r.Context(), inc)
@@ -116,6 +119,9 @@ func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request
 	if created {
 		statusCode = http.StatusCreated
 		slog.Info("agent incident created", "incident_id", saved.ID, "node_id", p.NodeID, "kind", p.Kind)
+		if tokens, err := api.Store.ListOwnerFCMTokens(r.Context()); err == nil && len(tokens) > 0 && api.Notifier != nil {
+			_ = api.Notifier.SendEvent(r.Context(), tokens, "incident", saved.ID)
+		}
 	}
 	writeJSON(w, statusCode, saved)
 }
