@@ -1,390 +1,257 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
-import { useNotifications } from '../../contexts/NotificationContext'
-import { api } from '../../lib/api'
-import { DeployAgentModal } from '../shared/DeployAgentModal'
-
-function Toggle({ enabled, onChange }) {
-  return (
-    <button onClick={onChange}
-      className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 ${enabled ? 'bg-primary-container' : 'bg-surface-variant'}`}>
-      <div className={`w-5 h-5 bg-on-surface rounded-full shadow-md transform transition-transform duration-200 ${enabled ? 'translate-x-5' : ''}`} />
-    </button>
-  )
-}
+import { useTheme } from '../../contexts/ThemeContext'
+import { useI18n } from '../../contexts/I18nContext'
+import { api, getApiBase } from '../../lib/api'
 
 export function SettingsView() {
-  const { user, isAdmin, config } = useAuth()
-  const { permission, requestPermission } = useNotifications()
-  const [activeSection, setActiveSection] = useState('server')
-  const [showDeploy, setShowDeploy] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [teams, setTeams] = useState([])
-  const [users, setUsers] = useState([])
+  const { user, config, isOwner } = useAuth()
+  const { theme, setTheme } = useTheme()
+  const { t, lang, setLang } = useI18n()
+  const navigate = useNavigate()
 
-  const [serverConfig, setServerConfig] = useState({
-    port: '8080',
-    enableRegister: false,
-    seedData: false,
-    defaultRole: 'member',
-  })
-
-  const [authConfig, setAuthConfig] = useState({
-    authToken: '••••••••••••••••',
-    adminEmail: user?.email || '',
-  })
-
-  const [notifConfig, setNotifConfig] = useState({
-    desktopAlerts: permission === 'granted',
-    criticalOnly: true,
-    soundEnabled: true,
-  })
+  const [tab, setTab] = useState('appearance')
+  const [totpSetup, setTotpSetup] = useState(null)
+  const [totpCode, setTotpCode] = useState('')
+  const [totpMsg, setTotpMsg] = useState('')
+  const [totpErr, setTotpErr] = useState('')
+  const [devices, setDevices] = useState([])
 
   useEffect(() => {
-    if (config) {
-      setServerConfig(prev => ({
-        ...prev,
-        enableRegister: config.registration_enabled ?? false,
-        defaultRole: config.default_role || 'member',
-      }))
+    if (tab === 'security' && isOwner) {
+      api.get('/devices').then(setDevices).catch(() => {})
     }
-  }, [config])
+  }, [tab, isOwner])
 
-  useEffect(() => {
-    api.get('/teams').then(setTeams).catch(() => {})
-    api.get('/users').then(setUsers).catch(() => {})
-  }, [])
-
-  const handleSave = () => {
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+  async function startTOTP() {
+    setTotpErr('')
+    setTotpMsg('')
+    try {
+      const setup = await api.post('/auth/totp/enroll', {})
+      setTotpSetup(setup)
+    } catch (e) {
+      setTotpErr(e.message)
+    }
   }
 
-  const handleNotifPermission = async () => {
-    const p = await requestPermission()
-    setNotifConfig(prev => ({ ...prev, desktopAlerts: p === 'granted' }))
+  async function verifyTOTP(e) {
+    e.preventDefault()
+    setTotpErr('')
+    try {
+      await api.post('/auth/totp/verify', { code: totpCode.trim() })
+      setTotpSetup(null)
+      setTotpCode('')
+      setTotpMsg(t('settings.totpActive'))
+    } catch (err) {
+      setTotpErr(err.message)
+    }
   }
 
-  const sections = [
-    { id: 'server', icon: 'dns', label: 'Server' },
-    { id: 'auth', icon: 'lock', label: 'Authentication' },
-    { id: 'agent', icon: 'shield', label: 'Agent Deploy' },
-    { id: 'notifications', icon: 'notifications', label: 'Notifications' },
-    { id: 'about', icon: 'info', label: 'About' },
+  const tabs = [
+    { id: 'appearance', label: t('settings.tabAppearance'), icon: 'palette' },
+    { id: 'security', label: t('settings.tabSecurity'), icon: 'security' },
+    ...(isOwner ? [{ id: 'server', label: t('settings.tabServer'), icon: 'dns' }] : []),
   ]
 
   return (
-    <div className="max-w-[1280px] mx-auto flex flex-1 overflow-hidden">
-      <aside className="w-64 bg-transparent border-r border-[#1e2022] hidden md:flex flex-col p-4 gap-1">
-        <div className="px-3 py-4 mb-2">
-          <p className="text-[12px] text-on-surface-variant uppercase tracking-widest font-medium">Configuration</p>
-        </div>
-        {sections.map(s => (
-          <button key={s.id} onClick={() => setActiveSection(s.id)}
-            className={`flex items-center gap-3 px-4 py-3 transition-colors duration-150 cursor-pointer rounded-lg ${activeSection === s.id ? 'text-primary bg-primary/5' : 'text-on-surface-variant hover:text-primary hover:bg-surface-container-high'}`}>
-            <span className="material-symbols-outlined" style={{ fontSize: 20 }}>{s.icon}</span>
-            <span className="text-[12px] font-medium">{s.label}</span>
+    <div className="max-w-[1100px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 space-y-6">
+      <div>
+        <h1 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">{t('settings.title')}</h1>
+        <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">{t('settings.subtitle')}</p>
+      </div>
+
+      {/* Mobile horizontal tabs */}
+      <div className="md:hidden flex overflow-x-auto gap-2 pb-1">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={`flex-shrink-0 min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border ${
+              tab === item.id
+                ? 'bg-primary text-on-primary border-primary'
+                : 'bg-surface-container-lowest text-on-surface-variant border-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+            {item.label}
           </button>
         ))}
-        <div className="mt-auto border-t border-[#1e2022] pt-4">
-          <div className="px-4 py-3">
-            <p className="text-[10px] text-on-surface-variant uppercase tracking-widest font-medium mb-2">System</p>
-            <div className="space-y-2 text-[12px]">
-              <div className="flex justify-between">
-                <span className="text-on-surface-variant">Teams</span>
-                <span className="text-on-surface font-medium">{teams.length}</span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+        <aside className="hidden md:flex md:col-span-3 flex-col gap-1">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`px-3.5 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2.5 text-left transition-colors ${
+                tab === item.id
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
+        </aside>
+
+        <div className="md:col-span-9 space-y-5">
+          {tab === 'appearance' && (
+            <section className="tonal-card p-5 md:p-6 rounded-2xl space-y-5">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary/15 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-primary">palette</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-on-surface">{t('settings.tabAppearance')}</h2>
+                  <p className="text-xs text-on-surface-variant">{t('settings.appearanceDesc')}</p>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-on-surface-variant">Users</span>
-                <span className="text-on-surface font-medium">{users.length}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-on-surface-variant">Role</span>
-                <span className={`font-medium ${user?.role === 'admin' ? 'text-primary' : 'text-tertiary'}`}>{user?.role}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </aside>
 
-      <main className="flex-1 overflow-y-auto bg-surface-dim relative">
-        <div className="absolute top-0 right-0 w-1/2 h-1/2 opacity-10 pointer-events-none">
-          <div className="w-full h-full bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-primary/10 via-transparent to-transparent" />
-        </div>
-        <div className="px-8 pt-8 pb-12 space-y-8 relative z-10">
-
-          {activeSection === 'server' && (
-            <>
-              <header className="space-y-1">
-                <h2 className="text-[30px] font-semibold text-on-surface">Server Settings</h2>
-                <p className="text-[14px] text-on-surface-variant">Configure server behavior and access policies.</p>
-              </header>
-
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-[#1e2022]/30 bg-surface-container-low flex justify-between items-center">
-                  <div>
-                    <h3 className="text-[20px] font-semibold text-on-surface">Access Control</h3>
-                    <p className="text-[12px] text-on-surface-variant">Manage registration and default user settings.</p>
-                  </div>
-                  <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>admin_panel_settings</span>
-                </div>
-                <div className="p-6 space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-lg border border-[#1e2022]/20">
-                    <div className="space-y-1">
-                      <h4 className="text-[16px] text-on-surface font-semibold">Public Registration</h4>
-                      <p className="text-[14px] text-on-surface-variant">Allow new users to register without admin invitation.</p>
-                    </div>
-                    <Toggle enabled={serverConfig.enableRegister} onChange={() => setServerConfig(prev => ({ ...prev, enableRegister: !prev.enableRegister }))} />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <label className="text-[12px] text-on-surface-variant font-medium">Server Port</label>
-                      <input value={serverConfig.port} disabled
-                        className="w-full bg-background border border-[#1e2022] text-on-surface-variant rounded-lg px-4 py-2.5 text-[14px] cursor-not-allowed opacity-60" />
-                      <p className="text-[11px] text-on-surface-variant">Change via OZY_PORT env var</p>
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-[12px] text-on-surface-variant font-medium">Default Role</label>
-                      <select value={serverConfig.defaultRole} disabled
-                        className="w-full bg-background border border-[#1e2022] text-on-surface-variant rounded-lg px-4 py-2.5 text-[14px] cursor-not-allowed opacity-60">
-                        <option value="member">Member</option>
-                        <option value="admin">Admin</option>
-                      </select>
-                      <p className="text-[11px] text-on-surface-variant">Change via OZY_DEFAULT_ROLE env var</p>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-[#1e2022]/30 bg-surface-container-low flex justify-between items-center">
-                  <div>
-                    <h3 className="text-[20px] font-semibold text-on-surface">Data Management</h3>
-                    <p className="text-[12px] text-on-surface-variant">Control seed data and retention.</p>
-                  </div>
-                  <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>database</span>
-                </div>
-                <div className="p-6 space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-lg border border-[#1e2022]/20">
-                    <div className="space-y-1">
-                      <h4 className="text-[16px] text-on-surface font-semibold">Seed Demo Data</h4>
-                      <p className="text-[14px] text-on-surface-variant">Load sample nodes and incidents on next startup.</p>
-                    </div>
-                    <Toggle enabled={serverConfig.seedData} onChange={() => setServerConfig(prev => ({ ...prev, seedData: !prev.seedData }))} />
-                  </div>
-                </div>
-              </section>
-            </>
-          )}
-
-          {activeSection === 'auth' && (
-            <>
-              <header className="space-y-1">
-                <h2 className="text-[30px] font-semibold text-on-surface">Authentication</h2>
-                <p className="text-[14px] text-on-surface-variant">Manage API tokens and admin credentials.</p>
-              </header>
-
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-[#1e2022]/30 bg-surface-container-low flex justify-between items-center">
-                  <div>
-                    <h3 className="text-[20px] font-semibold text-on-surface">API Token</h3>
-                    <p className="text-[12px] text-on-surface-variant">Bearer token for dashboard API access.</p>
-                  </div>
-                  <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>vpn_key</span>
-                </div>
-                <div className="p-6 space-y-4">
-                  <div className="p-4 bg-black/40 border border-[#1e2022]/30 rounded-lg">
-                    <label className="text-[11px] text-on-surface-variant uppercase tracking-wider font-medium block mb-2">Current Token</label>
-                    <div className="flex items-center gap-3">
-                      <code className="text-[14px] text-primary font-mono flex-1">••••••••••••••••••••••••••••••••</code>
-                      <span className="text-[11px] text-on-surface-variant bg-surface-container-high px-2 py-1 rounded">Set via OZY_AUTH_TOKEN</span>
-                    </div>
-                  </div>
-                  <div className="p-4 bg-error-container/10 border border-error/20 rounded-lg flex gap-3 items-start">
-                    <span className="material-symbols-outlined text-error" style={{ fontSize: 20 }}>warning</span>
-                    <div>
-                      <p className="text-[13px] text-error font-semibold">Security Notice</p>
-                      <p className="text-[12px] text-on-error-container">Tokens are stored as environment variables and never exposed in the UI. Change OZY_AUTH_TOKEN in your .env file to rotate.</p>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-[#1e2022]/30 bg-surface-container-low flex justify-between items-center">
-                  <div>
-                    <h3 className="text-[20px] font-semibold text-on-surface">Admin Account</h3>
-                    <p className="text-[12px] text-on-surface-variant">Current administrator credentials.</p>
-                  </div>
-                  <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>person</span>
-                </div>
-                <div className="p-6">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <label className="text-[12px] text-on-surface-variant font-medium">Email</label>
-                      <input value={authConfig.adminEmail} disabled
-                        className="w-full bg-background border border-[#1e2022] text-on-surface-variant rounded-lg px-4 py-2.5 text-[14px] cursor-not-allowed opacity-60" />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-[12px] text-on-surface-variant font-medium">Password</label>
-                      <input type="password" value="••••••••" disabled
-                        className="w-full bg-background border border-[#1e2022] text-on-surface-variant rounded-lg px-4 py-2.5 text-[14px] cursor-not-allowed opacity-60" />
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-on-surface-variant mt-3">Change via OZY_ADMIN_EMAIL and OZY_ADMIN_PASSWORD env vars.</p>
-                </div>
-              </section>
-            </>
-          )}
-
-          {activeSection === 'agent' && (
-            <>
-              <header className="space-y-1">
-                <h2 className="text-[30px] font-semibold text-on-surface">Agent Deployment</h2>
-                <p className="text-[14px] text-on-surface-variant">Deploy monitoring agents to your infrastructure.</p>
-              </header>
-
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-[#1e2022]/30 bg-surface-container-low flex justify-between items-center">
-                  <div>
-                    <h3 className="text-[20px] font-semibold text-on-surface">Install Agent</h3>
-                    <p className="text-[12px] text-on-surface-variant">One-line install for Linux, macOS, or Windows.</p>
-                  </div>
-                  <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>download</span>
-                </div>
-                <div className="p-6">
-                  <button onClick={() => setShowDeploy(true)}
-                    className="w-full flex items-center justify-between p-5 bg-primary-container text-on-primary-container rounded-xl hover:brightness-110 transition-all group">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-lg bg-on-primary-container/10 flex items-center justify-center">
-                        <span className="material-symbols-outlined" style={{ fontSize: 24 }}>terminal</span>
-                      </div>
-                      <div className="text-left">
-                        <p className="text-[16px] font-semibold">Open Deploy Wizard</p>
-                        <p className="text-[13px] opacity-80">Choose OS and get the install command</p>
-                      </div>
-                    </div>
-                    <span className="material-symbols-outlined group-hover:translate-x-1 transition-transform">chevron_right</span>
-                  </button>
-                </div>
-              </section>
-
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-[#1e2022]/30 bg-surface-container-low">
-                  <h3 className="text-[20px] font-semibold text-on-surface">Supported Platforms</h3>
-                </div>
-                <div className="p-6 grid grid-cols-2 gap-4">
+              <div>
+                <div className="text-xs font-semibold text-on-surface-variant uppercase mb-2">{t('nav.appearance')}</div>
+                <div className="grid grid-cols-3 gap-2">
                   {[
-                    { os: 'Ubuntu / Debian', icon: 'terminal', cmd: 'curl + bash' },
-                    { os: 'CentOS / Fedora', icon: 'terminal', cmd: 'curl + bash' },
-                    { os: 'macOS', icon: 'desktop_mac', cmd: 'curl + bash' },
-                    { os: 'Windows Server', icon: 'computer', cmd: 'PowerShell' },
-                  ].map(p => (
-                    <div key={p.os} className="flex items-center gap-3 p-3 rounded-lg bg-surface-container-low border border-[#1e2022]/20">
-                      <span className="material-symbols-outlined text-primary" style={{ fontSize: 20 }}>{p.icon}</span>
-                      <div>
-                        <p className="text-[13px] font-medium text-on-surface">{p.os}</p>
-                        <p className="text-[11px] text-on-surface-variant">{p.cmd}</p>
-                      </div>
-                    </div>
+                    { id: 'dark', label: t('nav.themeDark'), icon: 'dark_mode' },
+                    { id: 'light', label: t('nav.themeLight'), icon: 'light_mode' },
+                    { id: 'system', label: t('nav.themeSystem'), icon: 'contrast' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTheme(opt.id)}
+                      className={`min-h-[48px] p-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
+                        theme === opt.id
+                          ? 'bg-primary text-on-primary border-primary'
+                          : 'bg-surface-container-low text-on-surface border-outline-variant hover:bg-surface-container'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[18px]">{opt.icon}</span>
+                      {opt.label}
+                    </button>
                   ))}
                 </div>
-              </section>
-            </>
+              </div>
+
+              <div>
+                <div className="text-xs font-semibold text-on-surface-variant uppercase mb-2">{t('nav.language')}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'es', label: 'Español (ES)' },
+                    { id: 'en', label: 'English (EN)' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setLang(opt.id)}
+                      className={`min-h-[48px] p-3 rounded-xl border text-xs font-semibold transition-colors ${
+                        lang === opt.id
+                          ? 'bg-primary text-on-primary border-primary'
+                          : 'bg-surface-container-low text-on-surface border-outline-variant hover:bg-surface-container'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
           )}
 
-          {activeSection === 'notifications' && (
-            <>
-              <header className="space-y-1">
-                <h2 className="text-[30px] font-semibold text-on-surface">Notifications</h2>
-                <p className="text-[14px] text-on-surface-variant">Configure how you receive alerts.</p>
-              </header>
-
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-[#1e2022]/30 bg-surface-container-low flex justify-between items-center">
+          {tab === 'security' && (
+            <section className="tonal-card p-5 md:p-6 rounded-2xl space-y-5">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-primary/15 flex items-center justify-center">
+                    <span className="material-symbols-outlined text-primary">verified_user</span>
+                  </div>
                   <div>
-                    <h3 className="text-[20px] font-semibold text-on-surface">Desktop Alerts</h3>
-                    <p className="text-[12px] text-on-surface-variant">Browser push notifications for critical incidents.</p>
-                  </div>
-                  <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>notifications_active</span>
-                </div>
-                <div className="p-6 space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-lg border border-[#1e2022]/20">
-                    <div className="space-y-1">
-                      <h4 className="text-[16px] text-on-surface font-semibold">Desktop Notifications</h4>
-                      <p className="text-[14px] text-on-surface-variant">Show native OS notifications for new incidents.</p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`text-[11px] px-2 py-1 rounded ${permission === 'granted' ? 'bg-primary/10 text-primary' : permission === 'denied' ? 'bg-error/10 text-error' : 'bg-surface-variant text-on-surface-variant'}`}>
-                        {permission === 'granted' ? 'Enabled' : permission === 'denied' ? 'Blocked' : 'Not set'}
-                      </span>
-                      {permission !== 'granted' && (
-                        <button onClick={handleNotifPermission}
-                          className="px-3 py-1.5 bg-primary-container text-on-primary-container rounded-lg text-[12px] font-medium hover:brightness-110 transition-all">
-                          Enable
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-lg border border-[#1e2022]/20">
-                    <div className="space-y-1">
-                      <h4 className="text-[16px] text-on-surface font-semibold">Critical Only</h4>
-                      <p className="text-[14px] text-on-surface-variant">Only notify for critical severity incidents.</p>
-                    </div>
-                    <Toggle enabled={notifConfig.criticalOnly} onChange={() => setNotifConfig(prev => ({ ...prev, criticalOnly: !prev.criticalOnly }))} />
-                  </div>
-                  <div className="flex items-center justify-between p-4 bg-surface-container-low rounded-lg border border-[#1e2022]/20">
-                    <div className="space-y-1">
-                      <h4 className="text-[16px] text-on-surface font-semibold">Sound</h4>
-                      <p className="text-[14px] text-on-surface-variant">Play a sound when notifications arrive.</p>
-                    </div>
-                    <Toggle enabled={notifConfig.soundEnabled} onChange={() => setNotifConfig(prev => ({ ...prev, soundEnabled: !prev.soundEnabled }))} />
+                    <h2 className="text-base font-semibold text-on-surface">{t('settings.totpTitle')}</h2>
+                    <p className="text-xs text-on-surface-variant">
+                      {user?.totp_enabled ? t('settings.totpActive') : t('settings.totpInactive')}
+                    </p>
                   </div>
                 </div>
-              </section>
-            </>
+                {isOwner && !user?.totp_enabled && !totpSetup && (
+                  <button
+                    type="button"
+                    onClick={startTOTP}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold"
+                  >
+                    {t('settings.enrollTotp')}
+                  </button>
+                )}
+              </div>
+
+              {totpSetup && (
+                <form onSubmit={verifyTOTP} className="p-4 rounded-xl bg-surface-container-low border border-outline-variant space-y-3">
+                  <div className="text-xs text-on-surface-variant break-all font-mono">{totpSetup.otpauth_url}</div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                      className="flex-1 px-3 py-2 rounded-lg bg-background border border-outline-variant font-mono text-sm"
+                    />
+                    <button type="submit" className="px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold">
+                      {t('common.save')}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {totpErr && <p className="text-xs text-error">{totpErr}</p>}
+              {totpMsg && <p className="text-xs text-success">{totpMsg}</p>}
+
+              <div className="pt-4 border-t border-outline-variant flex items-center justify-between gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => navigate('/devices/enroll')}
+                  className="min-h-[44px] px-4 py-2 rounded-xl border border-primary/40 text-primary text-xs font-semibold flex items-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-[18px]">qr_code_scanner</span>
+                  {t('settings.enrollDeviceLink')}
+                </button>
+                <span className="text-xs text-on-surface-variant">{devices.length} devices</span>
+              </div>
+            </section>
           )}
 
-          {activeSection === 'about' && (
-            <>
-              <header className="space-y-1">
-                <h2 className="text-[30px] font-semibold text-on-surface">About</h2>
-                <p className="text-[14px] text-on-surface-variant">System information and version details.</p>
-              </header>
+          {tab === 'server' && isOwner && (
+            <section className="tonal-card p-5 md:p-6 rounded-2xl space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary/15 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-primary">dns</span>
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-on-surface">{t('settings.tabServer')}</h2>
+                  <p className="text-xs text-on-surface-variant">{t('settings.managedByEnv')}</p>
+                </div>
+              </div>
 
-              <section className="bg-surface-container border border-[#1e2022]/30 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-6">
-                  <div className="flex items-center gap-4 mb-6">
-                    <div className="w-14 h-14 rounded-xl bg-primary-container/10 flex items-center justify-center border border-primary-container/20">
-                      <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1", fontSize: 28 }}>security</span>
-                    </div>
-                    <div>
-                      <h3 className="text-[24px] font-bold text-on-surface">OzyShield</h3>
-                      <p className="text-[14px] text-on-surface-variant">Zero Trust Security Monitoring Dashboard</p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    {[
-                      { label: 'Version', value: '1.0.0' },
-                      { label: 'Build', value: 'production' },
-                      { label: 'Server', value: `localhost:${serverConfig.port}` },
-                      { label: 'Nodes', value: `${users.length} users, ${teams.length} teams` },
-                    ].map(item => (
-                      <div key={item.label} className="p-3 rounded-lg bg-surface-container-low border border-[#1e2022]/20">
-                        <p className="text-[11px] text-on-surface-variant uppercase tracking-wider font-medium">{item.label}</p>
-                        <p className="text-[14px] text-on-surface font-medium mt-1">{item.value}</p>
-                      </div>
-                    ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant">
+                  <div className="text-xs text-on-surface-variant">{t('settings.serverEndpoint')}</div>
+                  <div className="text-sm font-mono text-on-surface mt-1 break-all">{getApiBase()}</div>
+                </div>
+                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant">
+                  <div className="text-xs text-on-surface-variant">{t('settings.registrationPolicy')}</div>
+                  <div className="text-sm font-semibold text-on-surface mt-1">
+                    {config?.registration_enabled ? t('settings.enabled') : t('settings.disabled')}
                   </div>
                 </div>
-              </section>
-            </>
+              </div>
+            </section>
           )}
-
         </div>
-      </main>
-
-      <DeployAgentModal open={showDeploy} onClose={() => setShowDeploy(false)} />
+      </div>
     </div>
   )
 }

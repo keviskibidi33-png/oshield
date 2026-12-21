@@ -1,234 +1,208 @@
-import { NavLink, useNavigate } from 'react-router-dom'
 import { useState, useRef, useEffect } from 'react'
-import { api } from '../../lib/api'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
+import { useTheme } from '../../contexts/ThemeContext'
+import { useI18n } from '../../contexts/I18nContext'
 import { useNotifications } from '../../contexts/NotificationContext'
-import { DeployAgentModal } from '../shared/DeployAgentModal'
 
-export function TopNavBar() {
-  const [showInstall, setShowInstall] = useState(false)
-  const [showHelpMenu, setShowHelpMenu] = useState(false)
-  const [showUserMenu, setShowUserMenu] = useState(false)
-  const [showAppearance, setShowAppearance] = useState(false)
-  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
-  const helpMenuRef = useRef(null)
-  const userMenuRef = useRef(null)
-  const notifRef = useRef(null)
+export function TopNavBar({ onOpenChat }) {
+  const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { user, isAdmin, switchUser, logout } = useAuth()
-  const { notifications, unreadCount, showPanel, setShowPanel, markAsRead, markAllRead, clearAll, requestPermission, permission } = useNotifications()
+  const { user, logout, isOwner } = useAuth()
+  const { theme, setTheme } = useTheme()
+  const { t, lang, setLang, formatRelativeTime } = useI18n()
+  const { notifications, unreadCount, markAllRead, clearAll } = useNotifications()
+
+  const [showNotif, setShowNotif] = useState(false)
+  const [showUser, setShowUser] = useState(false)
+  const notifRef = useRef(null)
+  const userRef = useRef(null)
 
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (helpMenuRef.current && !helpMenuRef.current.contains(e.target)) setShowHelpMenu(false)
-      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
-        setShowUserMenu(false)
-        setShowAppearance(false)
-      }
-      if (notifRef.current && !notifRef.current.contains(e.target)) setShowPanel(false)
+    const close = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) setShowNotif(false)
+      if (userRef.current && !userRef.current.contains(e.target)) setShowUser(false)
     }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [setShowPanel])
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [])
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark')
-    document.documentElement.classList.toggle('light', theme === 'light')
-    localStorage.setItem('theme', theme)
-  }, [theme])
+  const navItems = [
+    { path: '/', label: t('nav.dashboard'), icon: 'dashboard' },
+    { path: '/nodes', label: t('nav.nodes'), icon: 'dns' },
+    { path: '/logs', label: t('nav.logs'), icon: 'warning' },
+    { path: '/assistant', label: t('nav.assistant'), icon: 'smart_toy' },
+    { path: '/settings', label: t('nav.settings'), icon: 'settings' },
+  ]
 
-  useEffect(() => {
-    if (permission === 'default') {
-      requestPermission()
-    }
-  }, [permission, requestPermission])
-
-  const handleSimulate = async () => {
-    try {
-      await api.post('/simulate-crash')
-      navigate('/logs')
-    } catch (e) { console.error(e) }
+  const isActive = (path) => {
+    if (path === '/') return pathname === '/'
+    return pathname.startsWith(path)
   }
-
-  const handleDownload = () => {
-    window.open('/v1/install.sh', '_blank')
-  }
-
-  const handleLogout = () => {
-    logout()
-    window.location.href = '/login'
-  }
-
-  const handleSwitchUser = async (userId) => {
-    await switchUser(userId)
-    setShowUserMenu(false)
-  }
-
-  const userInitial = user?.name?.charAt(0)?.toUpperCase() || 'A'
 
   return (
-    <header className="bg-surface-container-lowest border-b border-[#1e2022] fixed top-0 z-50 w-full">
-      <div className="flex items-center justify-between px-8 h-16 max-w-[1280px] mx-auto">
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>security</span>
-          <span className="text-[20px] font-bold text-on-surface-variant tracking-tight">OzyShield</span>
-        </div>
-        <nav className="hidden md:flex items-center justify-center gap-8 h-full">
-          <NavLink to="/" end className={({ isActive }) =>
-            `text-[14px] h-full flex items-center transition-colors ${isActive ? 'text-primary border-b-2 border-primary' : 'text-on-surface-variant hover:text-on-surface'}`
-          }>Dashboard</NavLink>
-          <NavLink to="/nodes" className={({ isActive }) =>
-            `text-[14px] h-full flex items-center transition-colors ${isActive ? 'text-primary border-b-2 border-primary' : 'text-on-surface-variant hover:text-on-surface'}`
-          }>Nodes</NavLink>
-          <NavLink to="/logs" className={({ isActive }) =>
-            `text-[14px] h-full flex items-center transition-colors ${isActive ? 'text-primary border-b-2 border-primary' : 'text-on-surface-variant hover:text-on-surface'}`
-          }>Logs</NavLink>
-          <NavLink to="/teams" className={({ isActive }) =>
-            `text-[14px] h-full flex items-center transition-colors ${isActive ? 'text-primary border-b-2 border-primary' : 'text-on-surface-variant hover:text-on-surface'}`
-          }>Teams</NavLink>
-          {isAdmin && (
-            <NavLink to="/settings" className={({ isActive }) =>
-              `text-[14px] h-full flex items-center transition-colors ${isActive ? 'text-primary border-b-2 border-primary' : 'text-on-surface-variant hover:text-on-surface'}`
-            }>Settings</NavLink>
-          )}
+    <header className="fixed top-0 left-0 right-0 z-40 h-14 md:h-16 bg-surface-container-lowest/95 backdrop-blur-md border-b border-outline-variant px-4 md:px-8 flex items-center justify-between pt-[env(safe-area-inset-top)]">
+      <div className="flex items-center gap-6">
+        <Link to="/" className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center">
+            <span className="material-symbols-outlined text-primary text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }}>shield</span>
+          </div>
+          <span className="font-bold text-base tracking-tight text-on-surface">OzyShield</span>
+        </Link>
+
+        <nav className="hidden md:flex items-center gap-1">
+          {navItems.map((item) => {
+            const active = isActive(item.path)
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
+                  active
+                    ? 'bg-primary/15 text-primary'
+                    : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                {item.label}
+              </Link>
+            )
+          })}
         </nav>
-        <div className="flex items-center gap-2">
-          <div ref={notifRef} className="relative">
-            <button onClick={() => setShowPanel(!showPanel)}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors relative">
-              <span className="material-symbols-outlined" style={{ fontSize: 22 }}>notifications</span>
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-error text-on-error text-[9px] font-bold rounded-full flex items-center justify-center">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </button>
-            {showPanel && (
-              <div className="absolute right-0 top-full mt-2 w-80 bg-surface-container border border-[#1e2022] rounded-xl shadow-lg z-[100] overflow-hidden">
-                <div className="px-4 py-3 border-b border-[#1e2022] flex items-center justify-between">
-                  <span className="text-[13px] font-semibold text-on-surface">Notifications</span>
-                  <div className="flex items-center gap-2">
-                    {unreadCount > 0 && (
-                      <button onClick={markAllRead} className="text-[11px] text-primary hover:text-primary/80 transition-colors">Mark all read</button>
-                    )}
-                    {notifications.length > 0 && (
-                      <button onClick={clearAll} className="text-[11px] text-on-surface-variant hover:text-error transition-colors">Clear</button>
-                    )}
-                  </div>
-                </div>
-                <div className="max-h-80 overflow-y-auto">
-                  {notifications.length === 0 ? (
-                    <div className="px-4 py-8 text-center">
-                      <span className="material-symbols-outlined text-on-surface-variant/30 block mb-2" style={{ fontSize: 32 }}>notifications_none</span>
-                      <p className="text-[12px] text-on-surface-variant">No notifications yet</p>
-                    </div>
-                  ) : (
-                    notifications.map(n => (
-                      <div key={n.id} onClick={() => markAsRead(n.id)}
-                        className={`px-4 py-3 border-b border-[#1e2022] last:border-b-0 cursor-pointer hover:bg-surface-container-high transition-colors ${!n.read ? 'bg-primary/5' : ''}`}>
-                        <div className="flex items-start gap-3">
-                          <span className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${n.severity === 'critical' ? 'bg-error' : n.type === 'invitation' ? 'bg-primary' : 'bg-tertiary'}`} />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-[12px] font-medium text-on-surface truncate">{n.title}</p>
-                            <p className="text-[11px] text-on-surface-variant mt-0.5 line-clamp-2">{n.body}</p>
-                            <p className="text-[10px] text-on-surface-variant/60 mt-1">{new Date(n.timestamp).toLocaleTimeString()}</p>
-                          </div>
-                          {!n.read && <span className="w-2 h-2 rounded-full bg-primary flex-shrink-0 mt-1" />}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div ref={helpMenuRef} className="relative">
-            <button onClick={() => { setShowHelpMenu(!showHelpMenu); setShowUserMenu(false) }}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors">
-              <span className="material-symbols-outlined" style={{ fontSize: 22 }}>help</span>
-            </button>
-            {showHelpMenu && (
-              <div className="absolute right-0 top-full mt-2 w-52 bg-surface-container border border-[#1e2022] rounded-xl shadow-lg py-1 z-[100]">
-                <a href="/DOCUMENTACION.md" target="_blank" rel="noopener noreferrer"
-                  onClick={() => setShowHelpMenu(false)}
-                  className="block px-4 py-2.5 text-[13px] text-on-surface hover:bg-surface-container-high transition-colors">Docs</a>
-                <button onClick={() => { setShowHelpMenu(false); navigate('/settings') }}
-                  className="w-full text-left px-4 py-2.5 text-[13px] text-on-surface hover:bg-surface-container-high transition-colors">Support</button>
-                <button onClick={() => { setShowHelpMenu(false); handleDownload() }}
-                  className="w-full text-left px-4 py-2.5 text-[13px] text-on-surface hover:bg-surface-container-high transition-colors">Download</button>
-                <div className="border-t border-[#1e2022] my-1" />
-                <button onClick={() => { setShowHelpMenu(false); setShowInstall(true) }}
-                  className="w-full text-left px-4 py-2.5 text-[13px] text-on-surface hover:bg-surface-container-high transition-colors">Deploy Node</button>
-                <button onClick={() => { setShowHelpMenu(false); handleSimulate() }}
-                  className="w-full text-left px-4 py-2.5 text-[13px] text-on-surface hover:bg-surface-container-high transition-colors">Simulate Incident</button>
-              </div>
-            )}
-          </div>
-
-          <div ref={userMenuRef} className="relative">
-            <button onClick={() => { setShowUserMenu(!showUserMenu); setShowHelpMenu(false) }}
-              className="w-9 h-9 rounded-full bg-green-600 flex items-center justify-center text-white text-[14px] font-medium hover:opacity-90 transition-opacity">
-              {userInitial}
-            </button>
-            {showUserMenu && (
-              <div className="absolute right-0 top-full mt-2 w-64 bg-surface-container border border-[#1e2022] rounded-xl shadow-lg py-1 z-[100]">
-                <div className="px-4 py-3 border-b border-[#1e2022]">
-                  <p className="text-[14px] font-medium text-on-surface">{user?.name || 'Admin'}</p>
-                  <p className="text-[12px] text-on-surface-variant">{user?.email || 'admin@ozyshield.local'}</p>
-                  <span className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${user?.role === 'admin' ? 'bg-primary/10 text-primary' : 'bg-tertiary/10 text-tertiary'}`}>
-                    {user?.role || 'admin'}
-                  </span>
-                </div>
-                {isAdmin && (
-                  <div className="px-4 py-2 border-b border-[#1e2022]">
-                    <p className="text-[10px] text-on-surface-variant uppercase tracking-wider font-medium mb-2">Switch User (Demo)</p>
-                    <div className="space-y-1">
-                      <button onClick={() => handleSwitchUser('admin-001')}
-                        className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-[12px] hover:bg-surface-container-high transition-colors text-left">
-                        <span className="w-5 h-5 rounded-full bg-primary/20 text-primary text-[9px] font-bold flex items-center justify-center">A</span>
-                        <span className="text-on-surface">Admin (Full Access)</span>
-                      </button>
-                      <button onClick={() => handleSwitchUser('user-sre-001')}
-                        className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-[12px] hover:bg-surface-container-high transition-colors text-left">
-                        <span className="w-5 h-5 rounded-full bg-tertiary/20 text-tertiary text-[9px] font-bold flex items-center justify-center">S</span>
-                        <span className="text-on-surface">SRE Member</span>
-                      </button>
-                      <button onClick={() => handleSwitchUser('user-security-001')}
-                        className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-[12px] hover:bg-surface-container-high transition-colors text-left">
-                        <span className="w-5 h-5 rounded-full bg-error/20 text-error text-[9px] font-bold flex items-center justify-center">C</span>
-                        <span className="text-on-surface">Security Member</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="relative">
-                  <button onClick={() => setShowAppearance(!showAppearance)}
-                    className="w-full flex items-center justify-between px-4 py-2.5 text-[13px] text-on-surface hover:bg-surface-container-high transition-colors">
-                    Appearance
-                    <span className="material-symbols-outlined" style={{ fontSize: 18 }}>chevron_right</span>
-                  </button>
-                  {showAppearance && (
-                    <div className="absolute left-full top-0 ml-1 w-40 bg-surface-container border border-[#1e2022] rounded-xl shadow-lg py-1">
-                      {['dark', 'light', 'system'].map(t => (
-                        <button key={t} onClick={() => { setTheme(t); setShowAppearance(false); setShowUserMenu(false) }}
-                          className={`w-full text-left px-4 py-2.5 text-[13px] hover:bg-surface-container-high transition-colors capitalize ${theme === t ? 'text-primary' : 'text-on-surface'}`}>
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="border-t border-[#1e2022] my-1" />
-                <button onClick={handleLogout}
-                  className="w-full text-left px-4 py-2.5 text-[13px] text-on-surface hover:bg-surface-container-high transition-colors">Log out</button>
-              </div>
-            )}
-          </div>
-        </div>
       </div>
 
-      <DeployAgentModal open={showInstall} onClose={() => setShowInstall(false)} />
+      <div className="flex items-center gap-2">
+        {onOpenChat && (
+          <button
+            type="button"
+            onClick={onOpenChat}
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary border border-primary/30 text-xs font-semibold hover:bg-primary/20 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[16px]">smart_toy</span>
+            {t('nav.assistant')}
+          </button>
+        )}
+
+        {/* Language toggle */}
+        <button
+          type="button"
+          onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
+          aria-label={t('nav.language')}
+          className="min-w-[40px] min-h-[40px] px-2 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container border border-outline-variant/60 transition-colors"
+        >
+          {lang.toUpperCase()}
+        </button>
+
+        {/* Notifications */}
+        <div className="relative" ref={notifRef}>
+          <button
+            type="button"
+            onClick={() => { setShowNotif(!showNotif); setShowUser(false); if (!showNotif) markAllRead() }}
+            aria-label={t('nav.notifications')}
+            className="relative min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+          >
+            <span className="material-symbols-outlined text-[20px]">notifications</span>
+            {unreadCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-error animate-pulse" />
+            )}
+          </button>
+          {showNotif && (
+            <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] tonal-card rounded-xl shadow-xl p-3 z-50">
+              <div className="flex items-center justify-between mb-2 pb-2 border-b border-outline-variant">
+                <span className="text-xs font-semibold text-on-surface">{t('nav.notifications')}</span>
+                {notifications.length > 0 && (
+                  <button type="button" onClick={clearAll} className="text-[11px] text-primary hover:underline">
+                    {t('common.close')}
+                  </button>
+                )}
+              </div>
+              {notifications.length === 0 ? (
+                <p className="text-xs text-on-surface-variant py-4 text-center">{t('nav.noNotifications')}</p>
+              ) : (
+                <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
+                  {notifications.slice(0, 8).map((n) => (
+                    <div key={n.id} className="p-2 rounded-lg bg-surface-container-low text-xs">
+                      <div className="font-medium text-on-surface">{n.title}</div>
+                      <div className="text-on-surface-variant text-[11px]">{formatRelativeTime(n.ts)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* User & Theme Menu */}
+        <div className="relative" ref={userRef}>
+          <button
+            type="button"
+            onClick={() => { setShowUser(!showUser); setShowNotif(false) }}
+            className="min-w-[40px] min-h-[40px] px-2 rounded-lg flex items-center gap-2 hover:bg-surface-container transition-colors"
+          >
+            <div className="w-8 h-8 rounded-full bg-primary/20 text-primary flex items-center justify-center text-xs font-bold border border-primary/30">
+              {(user?.name || user?.email || 'O')[0].toUpperCase()}
+            </div>
+          </button>
+
+          {showUser && (
+            <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] tonal-card rounded-xl shadow-xl p-3 z-50 space-y-3">
+              <div className="pb-2 border-b border-outline-variant">
+                <div className="text-sm font-semibold text-on-surface truncate">{user?.name || 'Owner'}</div>
+                <div className="text-xs text-on-surface-variant truncate">{user?.email || ''}</div>
+                <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/15 text-primary uppercase">
+                  {isOwner ? t('nav.roleOwner') : t('nav.roleMember')}
+                </span>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold text-on-surface-variant uppercase mb-1.5">
+                  {t('nav.appearance')}
+                </div>
+                <div className="grid grid-cols-3 gap-1 bg-surface-container-low p-1 rounded-lg">
+                  {[
+                    { id: 'dark', label: t('nav.themeDark'), icon: 'dark_mode' },
+                    { id: 'light', label: t('nav.themeLight'), icon: 'light_mode' },
+                    { id: 'system', label: t('nav.themeSystem'), icon: 'contrast' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTheme(opt.id)}
+                      className={`py-1.5 px-1 rounded-md text-[11px] font-medium flex flex-col items-center gap-0.5 transition-colors ${
+                        theme === opt.id
+                          ? 'bg-primary text-on-primary shadow-sm'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[15px]">{opt.icon}</span>
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-1 border-t border-outline-variant space-y-1">
+                <button
+                  type="button"
+                  onClick={() => { setShowUser(false); navigate('/devices/enroll') }}
+                  className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container flex items-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-[16px]">qr_code_scanner</span>
+                  {t('nav.enrollDevice')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowUser(false); logout() }}
+                  className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-error hover:bg-error-container/20 flex items-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-[16px]">logout</span>
+                  {t('nav.logout')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </header>
   )
 }
