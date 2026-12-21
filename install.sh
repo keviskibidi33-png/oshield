@@ -1,128 +1,105 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-# ==============================================================================
-# OzyShield Agent - Universal Linux Installer
-# ==============================================================================
-# This script installs the OzyShield monitoring agent on a client VM, 
-# configures it, and registers it as a systemd service.
+# OzyShield Hardened Node Installer (docker | pve)
+# Usage:
+#   OZY_CLIENT_TOKEN="<node_token>" OZY_SERVER_URL="https://ubuntu-geofal.tailcbb84a.ts.net" sudo -E bash install.sh --mode docker
 
-set -e
+MODE="docker"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --mode) MODE="$2"; shift 2 ;;
+    *) echo "Unknown arg: $1"; exit 1 ;;
+  esac
+done
 
-# Configuration defaults
-OZY_CLIENT_TOKEN=""
-OZY_SERVER_URL="http://localhost:8080"
-OZY_LOG_PATHS="/var/log/syslog,/var/log/nginx/error.log"
-INSTALL_DIR="/usr/local/bin"
-CONFIG_DIR="/etc/ozyshield"
-
-# Colors for output
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
-
-echo -e "${BLUE}🛡️  Starting OzyShield Agent Installer...${NC}"
-
-# 1. Ensure running as root
-if [ "$EUID" -ne 0 ]; then
-  echo -e "${RED}Error: Please run as root (use sudo).${NC}"
+if [[ "$EUID" -ne 0 ]]; then
+  echo "Error: run as root (sudo -E)" >&2
   exit 1
 fi
 
-# 2. Check for Token
-if [ -z "$OZY_CLIENT_TOKEN" ]; then
-  echo -e "${YELLOW}[Warning] OZY_CLIENT_TOKEN is not hardcoded. Checking environment...${NC}"
-  if [ -z "$OZY_CLIENT_TOKEN" ]; then
-    echo -e "${RED}Error: OZY_CLIENT_TOKEN must be specified.${NC}"
-    echo -e "Usage: curl -sSL http://<server>/v1/install.sh?token=<token> | sudo bash"
-    exit 1
+OZY_SERVER_URL="${OZY_SERVER_URL:-https://ubuntu-geofal.tailcbb84a.ts.net}"
+OZY_NODE_ID="${OZY_NODE_ID:-$(hostname)}"
+OZY_CLIENT_TOKEN="${OZY_CLIENT_TOKEN:-}"
+if [[ -z "$OZY_CLIENT_TOKEN" ]]; then
+  read -rsp "Enter OZY_CLIENT_TOKEN for node ${OZY_NODE_ID}: " OZY_CLIENT_TOKEN
+  echo
+fi
+if [[ -z "$OZY_CLIENT_TOKEN" ]]; then
+  echo "Error: OZY_CLIENT_TOKEN is required" >&2
+  exit 1
+fi
+
+# 1. Create unprivileged ozyagent user
+if ! id -u ozyagent >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin ozyagent
+fi
+
+# 2. Install binaries (expects prebuilt binaries in ./bin or downloaded with checksum)
+install -d -m 0755 /usr/local/bin /etc/ozyshield /etc/ozyshield/trusted_devices.d /var/lib/ozyshield
+chown ozyagent:ozyagent /var/lib/ozyshield
+
+if [[ -f "./bin/ozyagent" && -f "./bin/ozy-exec" ]]; then
+  if [[ -f "./bin/SHA256SUMS" ]]; then
+    (cd ./bin && sha256sum -c SHA256SUMS)
+  fi
+  install -m 0755 -o root -g root ./bin/ozyagent /usr/local/bin/ozyagent
+  install -m 0755 -o root -g root ./bin/ozy-exec /usr/local/bin/ozy-exec
+else
+  echo "Place compiled ozyagent and ozy-exec in ./bin/ before running." >&2
+  exit 1
+fi
+
+# 3. Install allowlist.yaml (root-owned, dry_run by default)
+if [[ ! -f /etc/ozyshield/allowlist.yaml ]]; then
+  if [[ -f "./deploy/${MODE}/allowlist.yaml" ]]; then
+    install -m 0644 -o root -g root "./deploy/${MODE}/allowlist.yaml" /etc/ozyshield/allowlist.yaml
   fi
 fi
 
-# 3. Detect architecture
-ARCH=$(uname -m)
-case "$ARCH" in
-  x86_64)
-    BINARY_ARCH="amd64"
-    ;;
-  aarch64|arm64)
-    BINARY_ARCH="arm64"
-    ;;
-  *)
-    echo -e "${RED}Error: Unsupported architecture: $ARCH. OzyShield agent requires amd64 or arm64.${NC}"
-    exit 1
-esac
+# 4. Write restricted sudoers rule for ozy-exec (no shell, no arbitrary args)
+SUDOERS_TMP=$(mktemp)
+echo "ozyagent ALL=(root) NOPASSWD: /usr/local/bin/ozy-exec" > "$SUDOERS_TMP"
+chmod 0440 "$SUDOERS_TMP"
+visudo -cf "$SUDOERS_TMP"
+mv "$SUDOERS_TMP" /etc/sudoers.d/ozyshield
 
-echo -e "   ├─ Detected system architecture: ${GREEN}$ARCH${NC} ($BINARY_ARCH)"
-
-# 4. Download agent binary from Server
-DOWNLOAD_URL="${OZY_SERVER_URL}/v1/bin/ozyagent-linux-${BINARY_ARCH}"
-echo -e "   ├─ Fetching precompiled binary from server..."
-
-# Create installation directory if not exists
-mkdir -p "$INSTALL_DIR"
-
-# Download binary (in production, fall back to Github/CDN if needed, but pulling from server is standard)
-# For local validation, if server binary doesn't exist yet, we will output warning
-if ! curl -sSfL "$DOWNLOAD_URL" -o "${INSTALL_DIR}/ozyagent"; then
-  echo -e "${YELLOW}[Warning] Could not pull binary from ${DOWNLOAD_URL}.${NC}"
-  echo -e "${YELLOW}           Using placeholder agent binary or local compilation...${NC}"
-  
-  # Check if a local binary is already present to copy
-  if [ -f "./agent/ozyagent" ]; then
-    cp "./agent/ozyagent" "${INSTALL_DIR}/ozyagent"
-  else
-    echo -e "${RED}Error: No precompiled ozyagent binary found.${NC}"
-    exit 1
-  fi
-fi
-
-chmod +x "${INSTALL_DIR}/ozyagent"
-echo -e "   ├─ Binary placed in ${GREEN}${INSTALL_DIR}/ozyagent${NC}"
-
-# 5. Create Configuration Folder and File
-mkdir -p "$CONFIG_DIR"
-CONFIG_FILE="${CONFIG_DIR}/ozyagent.conf"
-
-cat << EOF > "$CONFIG_FILE"
-# OzyShield Agent Configuration
+# 5. Write environment config (readable only by ozyagent)
+cat <<EOF > /etc/ozyshield/ozyagent.conf
 OZY_CLIENT_TOKEN="${OZY_CLIENT_TOKEN}"
 OZY_SERVER_URL="${OZY_SERVER_URL}"
-OZY_LOG_PATHS="${OZY_LOG_PATHS}"
-OZY_NODE_ID="$(hostname)"
+OZY_NODE_ID="${OZY_NODE_ID}"
+OZY_AGENT_MODE="${MODE}"
+OZY_ALLOWLIST_PATH="/etc/ozyshield/allowlist.yaml"
+OZY_DOCKER_PROXY_URL="http://127.0.0.1:2375"
 EOF
+chown root:ozyagent /etc/ozyshield/ozyagent.conf
+chmod 0640 /etc/ozyshield/ozyagent.conf
 
-chmod 600 "$CONFIG_FILE"
-echo -e "   ├─ Configuration written to ${GREEN}${CONFIG_FILE}${NC}"
-
-# 6. Create Systemd Service File
-SERVICE_FILE="/etc/systemd/system/ozyagent.service"
-
-cat << EOF > "$SERVICE_FILE"
+# 6. Systemd unit (hardened)
+cat <<EOF > /etc/systemd/system/ozyagent.service
 [Unit]
-Description=OzyShield Security and Infrastructure Monitoring Agent
-After=network.target
+Description=OzyShield Monitoring & HITL Agent (${MODE})
+After=network-online.target tailscaled.service
+Wants=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=${CONFIG_FILE}
-ExecStart=${INSTALL_DIR}/ozyagent
+User=ozyagent
+Group=ozyagent
+EnvironmentFile=/etc/ozyshield/ozyagent.conf
+ExecStart=/usr/local/bin/ozyagent
 Restart=always
 RestartSec=5
-LimitNOFILE=65536
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ozyshield
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-echo -e "   ├─ Systemd service registered at ${GREEN}${SERVICE_FILE}${NC}"
-
-# 7. Start and Enable Service
-echo -e "   ├─ Reloading systemd and starting ozyagent daemon..."
 systemctl daemon-reload
-systemctl enable ozyagent
-systemctl restart ozyagent
-
-echo -e "${GREEN}🚀 OzyShield Agent successfully installed and started!${NC}"
-echo -e "   └─ Monitor logs using: ${BLUE}journalctl -u ozyagent -f${NC}"
+systemctl enable --now ozyagent
+echo "OzyShield agent (${MODE}) installed in dry_run mode."

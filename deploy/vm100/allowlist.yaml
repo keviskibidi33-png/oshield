@@ -1,0 +1,28 @@
+version: 1
+mode: dry_run
+node_id: vm100
+containers:
+  - "^supabase-(auth|rest|realtime|storage|kong|meta)-.*$"
+  - "^coolify-proxy$"
+  - "^quotes-service-vo8w88cw0kc000ccgc4ko8kc-.*$"
+  - "^ro0s08o0gk4kw4884ckkcwoo-.*$"
+  - "^61ygf1erlt2ua9j7m8txagtd-.*$"
+  - "^ggo4ckoocg8ocw0csgw0s8k0-.*$"
+  - "^qc0ws4o0k400cs84c00ck0ks-.*$"
+  - "^tlkyphuhxevdyffdfegavrix$"
+  - "^pocketbase-.*$"
+  - "^(web|worker|postgres|redis)-0pboiuff7gplej5gp6nf6my4$"
+  - "^(open-archiver|meilisearch|postgres|valkey)-dkw400osscw000k40ssc4wok$"
+  - "^garage-.*$"
+  - "^ozymem-.*$"
+  - "^ozyshield-.*$"
+systemd_units:
+  - docker
+  - tailscaled
+  - qemu-guest-agent
+journal_vacuum_sizes:
+  - 200M
+  - 500M
+  - 1G
+self_impacting_containers:
+  - "^ozyshield-.*$"

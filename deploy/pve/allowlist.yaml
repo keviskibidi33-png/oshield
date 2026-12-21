@@ -1,0 +1,11 @@
+version: 1
+mode: dry_run
+node_id: pve
+systemd_units:
+  - tailscaled
+journal_vacuum_sizes:
+  - 200M
+  - 500M
+  - 1G
+allowed_vm_ids:
+  - "100"
