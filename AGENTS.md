@@ -1,0 +1,17 @@
+# OzyShield — Guía del Repositorio
+
+## Arquitectura
+Plataforma Human-in-the-Loop (HITL) para monitoreo, diagnóstico IA (solo lectura) y remediación acotada por lista blanca, operada únicamente dentro de Tailscale (`tailcbb84a.ts.net`).
+
+- `shared/`: Módulo Go compartido (`catalog`, `envelope`, verificación ECDSA P-256).
+- `server/`: API REST central en Go 1.22+, PostgreSQL con migraciones `goose`, autenticación JWT + TOTP, motor `Diagnoser` y notificaciones FCM.
+- `agent/`: Daemon sin privilegios `ozyagent` + ejecutor acotado `ozy-exec` (sudo, sin shell, valida `allowlist.yaml`).
+- `system/`: Frontend React + Vite + Tailwind CSS empaquetado como APK Android con Capacitor.
+
+## Reglas globales
+- Nunca ejecutar comandos de shell arbitrarios desde el servidor o agente; toda remediación pasa por `shared/catalog` y `allowlist.yaml`.
+- Nunca imprimir tokens, secretos, contraseñas o llaves privadas en logs.
+- Usar `log/slog` estructurado en JSON con mensajes estables de baja cardinalidad.
+- Todo cambio de esquema SQL requiere una migración versionada en `server/migrations/`.
+- Toda función o método público debe tener comentario GoDoc y pruebas unitarias (objetivo >= 80% de cobertura en paquetes nuevos).
+- Mensajes de commit convencionales (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).
