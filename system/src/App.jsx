@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { TopNavBar } from './components/layout/TopNavBar'
+import { BottomNavBar } from './components/layout/BottomNavBar'
 import { LoginView } from './components/login/LoginView'
 import { DashboardView } from './components/dashboard/DashboardView'
 import { NodesView } from './components/nodes/NodesView'
@@ -10,6 +11,8 @@ import { SettingsView } from './components/settings/SettingsView'
 import { TeamsView } from './components/teams/TeamsView'
 import { EnrollDeviceView } from './features/devices/EnrollDeviceView'
 import { ContingencyView } from './features/contingency/ContingencyView'
+import { AssistantView } from './features/chat/AssistantView'
+import { ChatDrawer } from './features/chat/ChatDrawer'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { NotificationProvider } from './contexts/NotificationContext'
 import { checkServerHealth } from './lib/api'
@@ -30,6 +33,7 @@ function AppShell() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [contingency, setContingency] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -57,20 +61,23 @@ function AppShell() {
       <Route path="/*" element={
         <ProtectedRoute>
           <div className="min-h-screen bg-background text-on-surface flex flex-col">
-            <TopNavBar />
-            <main className="flex-1 pt-16 w-full bg-background">
+            <TopNavBar onOpenChat={() => setChatOpen(true)} />
+            <main className="flex-1 pt-14 md:pt-16 pb-20 md:pb-0 w-full bg-background">
               <Routes>
-                <Route path="/" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 pb-12 bg-surface-dim min-h-full"><DashboardView /></div>} />
+                <Route path="/" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 min-h-full"><DashboardView onOpenChat={() => setChatOpen(true)} /></div>} />
                 <Route path="/nodes" element={<NodesView />} />
                 <Route path="/nodes/:id" element={<NodesView />} />
-                <Route path="/logs" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 bg-surface-dim min-h-full"><LogsView /></div>} />
-                <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 bg-surface-dim min-h-full"><IncidentView /></div>} />
-                <Route path="/devices/enroll" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-8 bg-surface-dim min-h-full"><EnrollDeviceView /></div>} />
-                <Route path="/teams" element={<div className="bg-surface-dim min-h-full"><TeamsView /></div>} />
-                <Route path="/teams/:id" element={<div className="bg-surface-dim min-h-full"><TeamsView /></div>} />
+                <Route path="/logs" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><LogsView /></div>} />
+                <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><IncidentView /></div>} />
+                <Route path="/assistant" element={<AssistantView />} />
+                <Route path="/devices/enroll" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><EnrollDeviceView /></div>} />
+                <Route path="/teams" element={<div className="min-h-full"><TeamsView /></div>} />
+                <Route path="/teams/:id" element={<div className="min-h-full"><TeamsView /></div>} />
                 <Route path="/settings" element={<SettingsView />} />
               </Routes>
             </main>
+            <BottomNavBar />
+            <ChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} />
           </div>
         </ProtectedRoute>
       } />

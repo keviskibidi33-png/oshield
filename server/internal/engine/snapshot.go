@@ -1,0 +1,156 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/ozyshield/ozyshield-server/internal/db"
+	"github.com/ozyshield/ozyshield-shared/catalog"
+)
+
+const maxSnapshotBytes = 8192
+
+// InfrastructureSnapshot holds sanitized live cluster state for proactive AI chat.
+type InfrastructureSnapshot struct {
+	RawXML         string
+	Allowlists     map[string]catalog.NodeAllowlist
+	NodesTotal     int
+	NodesOnline    int
+	ActiveIncCount int
+}
+
+// BuildInfrastructureSnapshot compiles a sanitized, bounded <INFRASTRUCTURE_SNAPSHOT> block.
+func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter string) InfrastructureSnapshot {
+	nodes, _ := store.ListNodes()
+	incidents, _ := store.ListIncidents()
+	audits, _ := store.ListAuditLogs(ctx, 15)
+
+	now := time.Now().UTC()
+	allowlists := make(map[string]catalog.NodeAllowlist)
+	type snapNode struct {
+		NodeID   string            `json:"node_id"`
+		Name     string            `json:"name"`
+		OS       string            `json:"os"`
+		Mode     string            `json:"mode"`
+		Online   bool              `json:"online"`
+		Services map[string]string `json:"services"`
+	}
+	var snapNodes []snapNode
+	onlineCount := 0
+	for _, n := range nodes {
+		if nodeFilter != "" && n.NodeID != nodeFilter {
+			continue
+		}
+		online := !n.LastSeen.IsZero() && now.Sub(n.LastSeen) <= 90*time.Second
+		if online {
+			onlineCount++
+		}
+		snapNodes = append(snapNodes, snapNode{
+			NodeID:   sanitizeSnapText(n.NodeID, 64),
+			Name:     sanitizeSnapText(n.Name, 64),
+			OS:       sanitizeSnapText(n.OS, 32),
+			Mode:     sanitizeSnapText(n.Mode, 16),
+			Online:   online,
+			Services: n.Services,
+		})
+		al := catalog.NodeAllowlist{
+			Version:            1,
+			Mode:               n.Mode,
+			NodeID:             n.NodeID,
+			Containers:         []string{".*"},
+			SystemdUnits:       []string{"docker", "tailscaled", "qemu-guest-agent"},
+			JournalVacuumSizes: []string{"200M", "500M", "1G"},
+			AllowedVMIDs:       []string{"100"},
+		}
+		if len(n.Allowlist) > 0 && string(n.Allowlist) != "{}" {
+			var parsed catalog.NodeAllowlist
+			if json.Unmarshal(n.Allowlist, &parsed) == nil && parsed.NodeID != "" {
+				al = parsed
+			}
+		}
+		allowlists[n.NodeID] = al
+	}
+
+	type snapInc struct {
+		ID             string  `json:"id"`
+		NodeID         string  `json:"node_id"`
+		Kind           string  `json:"kind"`
+		Resource       string  `json:"resource"`
+		Service        string  `json:"service"`
+		Status         string  `json:"status"`
+		ProposedAction *string `json:"proposed_action,omitempty"`
+		LogLine        string  `json:"log_line"`
+	}
+	var activeIncs []snapInc
+	for _, inc := range incidents {
+		if inc.Status == "resolved" || inc.Status == "annulled" {
+			continue
+		}
+		if nodeFilter != "" && inc.NodeID != nodeFilter {
+			continue
+		}
+		activeIncs = append(activeIncs, snapInc{
+			ID:             inc.ID,
+			NodeID:         sanitizeSnapText(inc.NodeID, 64),
+			Kind:           sanitizeSnapText(inc.Kind, 32),
+			Resource:       sanitizeSnapText(inc.Resource, 64),
+			Service:        sanitizeSnapText(inc.Service, 32),
+			Status:         inc.Status,
+			ProposedAction: inc.ProposedAction,
+			LogLine:        sanitizeSnapText(inc.LogLine, 200),
+		})
+		if len(activeIncs) >= 15 {
+			break
+		}
+	}
+
+	type snapAudit struct {
+		TS     string `json:"ts"`
+		Event  string `json:"event"`
+		Target string `json:"target"`
+	}
+	var snapAudits []snapAudit
+	for _, a := range audits {
+		snapAudits = append(snapAudits, snapAudit{
+			TS:     a.Timestamp.Format(time.RFC3339),
+			Event:  sanitizeSnapText(a.Event, 48),
+			Target: sanitizeSnapText(a.TargetID, 64),
+		})
+	}
+
+	payload, _ := json.Marshal(map[string]interface{}{
+		"generated_at":     now.Format(time.RFC3339),
+		"nodes":            snapNodes,
+		"active_incidents": activeIncs,
+		"recent_audit":     snapAudits,
+	})
+	rawStr := string(payload)
+	if len(rawStr) > maxSnapshotBytes-64 {
+		rawStr = rawStr[:maxSnapshotBytes-64]
+	}
+
+	return InfrastructureSnapshot{
+		RawXML:         "<INFRASTRUCTURE_SNAPSHOT>\n" + rawStr + "\n</INFRASTRUCTURE_SNAPSHOT>",
+		Allowlists:     allowlists,
+		NodesTotal:     len(snapNodes),
+		NodesOnline:    onlineCount,
+		ActiveIncCount: len(activeIncs),
+	}
+}
+
+func sanitizeSnapText(s string, maxLen int) string {
+	s = strings.ReplaceAll(s, "<INFRASTRUCTURE_SNAPSHOT>", "")
+	s = strings.ReplaceAll(s, "</INFRASTRUCTURE_SNAPSHOT>", "")
+	s = strings.Map(func(r rune) rune {
+		if r < 32 && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
+	if len(s) > maxLen {
+		s = s[:maxLen]
+	}
+	return strings.TrimSpace(s)
+}

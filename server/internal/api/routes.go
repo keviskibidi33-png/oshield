@@ -13,6 +13,7 @@ const maxRequestBodyBytes = 1 << 20 // 1 MiB
 // RegisterRoutes binds all endpoints with explicit authentication and CORS policies.
 func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	loginLimiter := auth.NewRateLimiter(10, time.Minute)
+	chatLimiter := auth.NewRateLimiter(20, time.Minute)
 	cors := api.corsMiddleware()
 	maxBody := auth.MaxBody(maxRequestBodyBytes)
 
@@ -69,6 +70,15 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("DELETE /v1/users/{id}", chain(api.DeleteUser, cors, requireOwner))
 	mux.HandleFunc("GET /v1/audit", chain(api.ListAuditLogs, cors, requireOwner))
 	mux.HandleFunc("GET /v1/ai/models", chain(api.ListAIModels, cors, requireOwner))
+
+	// 7. Proactive AI Chat (authenticated users; materializing proposals is owner-only)
+	mux.HandleFunc("GET /v1/chat/sessions", chain(api.ListChatSessions, cors, requireAnyUser))
+	mux.HandleFunc("POST /v1/chat/sessions", chain(api.CreateChatSession, cors, maxBody, requireAnyUser))
+	mux.HandleFunc("GET /v1/chat/sessions/{id}/messages", chain(api.ListChatMessages, cors, requireAnyUser))
+	mux.HandleFunc("DELETE /v1/chat/sessions/{id}", chain(api.DeleteChatSession, cors, requireAnyUser))
+	mux.HandleFunc("POST /v1/chat/messages", chain(api.PostChatMessage, cors, maxBody, chatLimiter.Limit, requireAnyUser))
+	mux.HandleFunc("POST /v1/chat/health-brief", chain(api.PostChatHealthBrief, cors, maxBody, chatLimiter.Limit, requireAnyUser))
+	mux.HandleFunc("POST /v1/chat/proposals/{id}/materialize", chain(api.MaterializeChatProposal, cors, maxBody, requireOwner))
 }
 
 func chain(h http.HandlerFunc, mws ...func(http.HandlerFunc) http.HandlerFunc) http.HandlerFunc {

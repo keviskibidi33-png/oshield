@@ -194,6 +194,55 @@ type Store interface {
 	// Audit Log (append-only)
 	AppendAudit(ctx context.Context, entry AuditEntry) error
 	ListAuditLogs(ctx context.Context, limit int) ([]AuditEntry, error)
+
+	// Proactive AI Chat
+	CreateChatSession(ctx context.Context, sess ChatSession) error
+	ListChatSessions(ctx context.Context, userID string) ([]ChatSession, error)
+	GetChatSession(ctx context.Context, sessionID string) (ChatSession, bool, error)
+	DeleteChatSession(ctx context.Context, sessionID, userID string) error
+	AppendChatMessage(ctx context.Context, msg ChatMessage) error
+	ListChatMessages(ctx context.Context, sessionID string) ([]ChatMessage, error)
+	SaveChatProposals(ctx context.Context, proposals []ChatProposal) error
+	GetChatProposal(ctx context.Context, proposalID string) (ChatProposal, bool, error)
+	MarkChatProposalMaterialized(ctx context.Context, proposalID, incidentID string) error
+}
+
+// ChatSession represents a persistent conversation between a user and the OzyShield AI assistant.
+type ChatSession struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ChatProposal represents a catalog-validated action suggested inside a chat message.
+type ChatProposal struct {
+	ID            string            `json:"id"`
+	MessageID     string            `json:"message_id"`
+	NodeID        string            `json:"node_id"`
+	IncidentID    string            `json:"incident_id,omitempty"`
+	ActionID      string            `json:"action_id"`
+	Params        map[string]string `json:"params"`
+	Risk          string            `json:"risk"`
+	SelfImpacting bool              `json:"self_impacting"`
+	Rationale     string            `json:"rationale"`
+	Status        string            `json:"status"`
+	CreatedAt     time.Time         `json:"created_at"`
+}
+
+// ChatMessage represents a single user or assistant turn in a chat session.
+type ChatMessage struct {
+	ID             string            `json:"id"`
+	SessionID      string            `json:"session_id"`
+	Role           string            `json:"role"`
+	Content        string            `json:"content"`
+	HealthStatus   string            `json:"health_status,omitempty"`
+	PreventiveTips []string          `json:"preventive_tips,omitempty"`
+	Model          string            `json:"model,omitempty"`
+	SnapshotMeta   map[string]string `json:"snapshot_meta,omitempty"`
+	Proposals      []ChatProposal    `json:"proposals,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
 }
 
 // MemoryStore is an in-memory, thread-safe implementation of Store for unit tests.
@@ -210,6 +259,9 @@ type MemoryStore struct {
 	actions       map[string]ActionRecord
 	approvals     map[string]ApprovalRecord
 	nonces        map[string]time.Time
+	chatSessions  map[string]ChatSession
+	chatMessages  map[string][]ChatMessage
+	chatProposals map[string]ChatProposal
 	audit         []AuditEntry
 }
 
@@ -227,6 +279,9 @@ func NewMemoryStore() *MemoryStore {
 		actions:       make(map[string]ActionRecord),
 		approvals:     make(map[string]ApprovalRecord),
 		nonces:        make(map[string]time.Time),
+		chatSessions:  make(map[string]ChatSession),
+		chatMessages:  make(map[string][]ChatMessage),
+		chatProposals: make(map[string]ChatProposal),
 		audit:         make([]AuditEntry, 0),
 	}
 }

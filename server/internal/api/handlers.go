@@ -18,11 +18,12 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/remediation"
 )
 
-// ServerAPI encapsulates the store, auth token manager, diagnoser, remediation service, and cache.
+// ServerAPI encapsulates the store, auth token manager, diagnoser, assistant, remediation service, and cache.
 type ServerAPI struct {
 	Store       db.Store
 	Cache       *engine.DiagnosticsCache
 	Diagnoser   engine.Diagnoser
+	Assistant   engine.Assistant
 	Notifier    notify.Notifier
 	Remediation *remediation.Service
 	Tokens      *auth.TokenManager
@@ -42,6 +43,7 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 		Store:       store,
 		Cache:       cache,
 		Diagnoser:   diag,
+		Assistant:   engine.NewAssistant(diag),
 		Notifier:    notif,
 		Remediation: remediation.NewService(store, diag, notif),
 		Tokens:      auth.NewTokenManager(cfg.JWTSecret),
