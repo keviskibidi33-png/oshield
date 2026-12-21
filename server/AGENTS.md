@@ -8,3 +8,4 @@
 - Almacenamiento en PostgreSQL (`internal/store/postgres`) implementando `db.Store`. `MemoryStore` solo se usa en tests.
 - `audit_log` es append-only: prohibido hacer `UPDATE` o `DELETE`.
 - Validar inputs con `http.MaxBytesReader` y devolver errores JSON consistentes sin filtrar detalles internos.
+- Endpoints de chat (`/v1/chat/*`): protegidos con `auth.RequireUser`, rate limit, snapshot delimitado en `<INFRASTRUCTURE_SNAPSHOT>` anti-prompt-injection y propuestas validadas contra `shared/catalog`.

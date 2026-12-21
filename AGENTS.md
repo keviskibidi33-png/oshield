@@ -7,9 +7,11 @@ Plataforma Human-in-the-Loop (HITL) para monitoreo, diagnóstico IA (solo lectur
 - `server/`: API REST central en Go 1.22+, PostgreSQL con migraciones `goose`, autenticación JWT + TOTP, motor `Diagnoser` y notificaciones FCM.
 - `agent/`: Daemon sin privilegios `ozyagent` + ejecutor acotado `ozy-exec` (sudo, sin shell, valida `allowlist.yaml`).
 - `system/`: Frontend React + Vite + Tailwind CSS empaquetado como APK Android con Capacitor.
+- `.agents/`: Reglas y skills del proyecto (`ui-ux-standards.md`, `hitl-ai-safety.md`, `ozyshield-ui-audit`, `ozyshield-release-check`).
 
 ## Reglas globales
 - Nunca ejecutar comandos de shell arbitrarios desde el servidor o agente; toda remediación pasa por `shared/catalog` y `allowlist.yaml`.
+- Tanto el motor `Diagnoser` como el chat proactivo (`/v1/chat/*`) son estrictamente de solo lectura y toda acción sugerida debe validarse contra `shared/catalog` y aprobarse vía HITL (`ApprovalSheet`).
 - Nunca imprimir tokens, secretos, contraseñas o llaves privadas en logs.
 - Usar `log/slog` estructurado en JSON con mensajes estables de baja cardinalidad.
 - Todo cambio de esquema SQL requiere una migración versionada en `server/migrations/`.
