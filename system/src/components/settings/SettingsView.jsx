@@ -69,7 +69,7 @@ export function SettingsView() {
           api_key: aiApiKey.trim(),
           model: aiModel.trim(),
         },
-        { timeout: 15000 }
+        15000
       )
       if (Array.isArray(res?.models) && res.models.length > 0) {
         setAiModels(res.models)

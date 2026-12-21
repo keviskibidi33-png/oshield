@@ -69,7 +69,7 @@ describe('SettingsView Motor IA tab', () => {
       expect(api.post).toHaveBeenCalledWith(
         '/ai/test',
         expect.objectContaining({ base_url: 'https://opencode.ai/zen/v1' }),
-        { timeout: 15000 }
+        15000
       )
     })
 

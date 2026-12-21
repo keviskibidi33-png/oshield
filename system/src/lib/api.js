@@ -34,8 +34,10 @@ export function clearSessionTokens() {
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 4000) {
+  const rawTimeout = typeof timeoutMs === 'object' && timeoutMs !== null ? timeoutMs.timeout : timeoutMs
+  const ms = Number.isFinite(Number(rawTimeout)) && Number(rawTimeout) > 0 ? Number(rawTimeout) : 4000
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const timer = setTimeout(() => controller.abort(), ms)
   try {
     return await fetch(url, { ...options, signal: controller.signal })
   } finally {
