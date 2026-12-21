@@ -305,6 +305,23 @@ func (api *ServerAPI) AssignIncidentToTeam(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// ListAIModels fetches available models from the configured OpenAI-compatible provider (owner only).
+func (api *ServerAPI) ListAIModels(w http.ResponseWriter, r *http.Request) {
+	lister, ok := api.Diagnoser.(interface {
+		ListModels(ctx context.Context) ([]string, error)
+	})
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"models": []string{}, "mode": "heuristic"})
+		return
+	}
+	models, err := lister.ListModels(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, "failed to fetch models from AI provider")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"models": models, "mode": "openai_compat"})
+}
+
 func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

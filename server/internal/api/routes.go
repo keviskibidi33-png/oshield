@@ -58,6 +58,7 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("POST /v1/users", chain(api.CreateUser, cors, maxBody, requireOwner))
 	mux.HandleFunc("DELETE /v1/users/{id}", chain(api.DeleteUser, cors, requireOwner))
 	mux.HandleFunc("GET /v1/audit", chain(api.ListAuditLogs, cors, requireOwner))
+	mux.HandleFunc("GET /v1/ai/models", chain(api.ListAIModels, cors, requireOwner))
 }
 
 func chain(h http.HandlerFunc, mws ...func(http.HandlerFunc) http.HandlerFunc) http.HandlerFunc {

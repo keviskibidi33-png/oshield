@@ -100,3 +100,51 @@ func TestHeuristicFallback(t *testing.T) {
 		t.Fatalf("expected heuristic docker.start, got %+v", got)
 	}
 }
+
+func TestAutoFetchModelsFromProvider(t *testing.T) {
+	var usedModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/models" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"data": []map[string]string{
+					{"id": "opencode/big-pickle"},
+					{"id": "opencode/deepseek-chat"},
+				},
+			})
+			return
+		}
+		var req struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		usedModel = req.Model
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"choices": []map[string]interface{}{
+				{"message": map[string]string{"content": `{"cause":"ok","evidence":["e1"],"confidence":0.9,"action_id":"docker.image_prune","params":{}}`}},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	d := &OpenAICompatDiagnoser{
+		baseURL:    srv.URL,
+		apiKey:     "test-key",
+		model:      "", // auto-fetch from /models
+		httpClient: srv.Client(),
+		fallback:   HeuristicDiagnoser{},
+	}
+
+	got, err := d.Diagnose(context.Background(), IncidentContext{
+		NodeID:    "vm100",
+		Allowlist: testNodeAllowlist(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usedModel != "opencode/deepseek-chat" {
+		t.Fatalf("expected auto-selected model opencode/deepseek-chat, got %q", usedModel)
+	}
+	if got.ActionID == nil || *got.ActionID != "docker.image_prune" {
+		t.Fatalf("unexpected diagnosis: %+v", got)
+	}
+}
