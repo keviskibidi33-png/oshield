@@ -34,6 +34,7 @@ function AppShell() {
   const navigate = useNavigate()
   const [contingency, setContingency] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  const [chatContext, setChatContext] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -69,7 +70,7 @@ function AppShell() {
                   <Route path="/nodes" element={<NodesView />} />
                   <Route path="/nodes/:id" element={<NodesView />} />
                   <Route path="/logs" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><LogsView /></div>} />
-                  <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><IncidentView /></div>} />
+                  <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><IncidentView onOpenChat={(ctx) => { setChatContext(ctx || null); setChatOpen(true) }} /></div>} />
                   <Route path="/assistant" element={<AssistantView />} />
                   <Route path="/devices/enroll" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><EnrollDeviceView /></div>} />
                   <Route path="/teams" element={<div className="min-h-full"><TeamsView /></div>} />
@@ -77,7 +78,7 @@ function AppShell() {
                   <Route path="/settings" element={<SettingsView />} />
                 </Routes>
               </main>
-              <ChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} />
+              <ChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} incidentContext={chatContext} />
             </div>
             <BottomNavBar />
           </div>

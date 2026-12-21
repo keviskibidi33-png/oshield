@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
 import { useI18n } from '../../contexts/I18nContext'
 import { useNotifications } from '../../contexts/NotificationContext'
+import { AIIcon } from '../shared/AIIcon'
 
 export function TopNavBar({ onOpenChat }) {
   const { pathname } = useLocation()
@@ -31,7 +32,7 @@ export function TopNavBar({ onOpenChat }) {
     { path: '/', label: t('nav.dashboard'), icon: 'dashboard' },
     { path: '/nodes', label: t('nav.nodes'), icon: 'dns' },
     { path: '/logs', label: t('nav.logs'), icon: 'warning' },
-    { path: '/assistant', label: t('nav.assistant'), icon: 'smart_toy' },
+    { path: '/assistant', label: t('nav.assistant'), icon: 'ai' },
     { path: '/settings', label: t('nav.settings'), icon: 'settings' },
   ]
 
@@ -63,7 +64,11 @@ export function TopNavBar({ onOpenChat }) {
                     : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
                 }`}
               >
-                <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                {item.icon === 'ai' ? (
+                  <AIIcon size={18} />
+                ) : (
+                  <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                )}
                 {item.label}
               </Link>
             )
@@ -78,7 +83,7 @@ export function TopNavBar({ onOpenChat }) {
             onClick={onOpenChat}
             className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary border border-primary/30 text-xs font-semibold hover:bg-primary/20 transition-colors"
           >
-            <span className="material-symbols-outlined text-[16px]">smart_toy</span>
+            <AIIcon size={16} />
             {t('nav.assistant')}
           </button>
         )}

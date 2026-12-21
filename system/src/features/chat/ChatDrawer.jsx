@@ -1,7 +1,8 @@
 import { ChatPanel } from './ChatPanel'
 import { useI18n } from '../../contexts/I18nContext'
+import { AIIcon } from '../../components/shared/AIIcon'
 
-export function ChatDrawer({ open, onClose }) {
+export function ChatDrawer({ open, onClose, incidentContext = null }) {
   const { t } = useI18n()
   if (!open) return null
 
@@ -12,7 +13,7 @@ export function ChatDrawer({ open, onClose }) {
     >
       <div className="flex items-center justify-between pb-3 mb-3 border-b border-outline-variant">
         <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary text-[20px]">smart_toy</span>
+          <AIIcon size={20} className="text-primary" />
           <h2 className="text-sm font-bold text-on-surface">{t('chat.title')}</h2>
         </div>
         <button
@@ -25,7 +26,7 @@ export function ChatDrawer({ open, onClose }) {
         </button>
       </div>
       <div className="flex-1 min-h-0">
-        <ChatPanel />
+        <ChatPanel incidentContext={incidentContext} />
       </div>
     </aside>
   )

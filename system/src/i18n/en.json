@@ -16,7 +16,8 @@
     "error": "Error",
     "retry": "Retry now",
     "unknown": "Unknown",
-    "connectionError": "Could not reach OzyShield server"
+    "connectionError": "Could not reach OzyShield server",
+    "saving": "Saving..."
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -36,7 +37,8 @@
     "noNotifications": "No pending alerts",
     "deployNode": "Deploy node",
     "roleOwner": "Owner",
-    "roleMember": "Member"
+    "roleMember": "Member",
+    "newCriticalIncidents": "{{count}} new critical incident(s)"
   },
   "login": {
     "title": "Sign in to OzyShield",
@@ -114,7 +116,15 @@
     "actionsTitle": "Management",
     "acknowledge": "Acknowledge",
     "resolve": "Mark resolved",
-    "annul": "Annul"
+    "annul": "Annul",
+    "reviewPlan": "Review plan details",
+    "applyPlan": "Apply plan",
+    "rediagnose": "Re-diagnose with AI",
+    "rediagnosing": "Re-diagnosing...",
+    "rediagnoseError": "Failed to re-diagnose",
+    "openGuidedChat": "Open guided chat",
+    "planDetailsTitle": "HITL Plan Details",
+    "planDetailsHint": "Review suggested steps and evidence before approving execution in ApprovalSheet."
   },
   "approval": {
     "manualOnly": "No automated catalog action applies. Follow the manual review steps.",
@@ -166,7 +176,23 @@
     "registrationPolicy": "Public registration",
     "disabled": "Disabled (secure)",
     "enabled": "Enabled",
-    "managedByEnv": "Managed via environment variables in Coolify."
+    "managedByEnv": "Managed via environment variables in Coolify.",
+    "tabAI": "AI Engine",
+    "aiSubtitle": "Configure the OpenAI-compatible provider for diagnosis and chat.",
+    "aiBaseUrl": "Provider base URL",
+    "aiApiKey": "API Key",
+    "aiApiKeyPlaceholder": "sk-...",
+    "aiKeyConfigured": "Configured key",
+    "aiModel": "Model",
+    "aiSelectModel": "Select a model",
+    "aiTestConnection": "Test connection",
+    "aiTesting": "Testing...",
+    "aiTestSuccess": "AI provider connection successful.",
+    "aiTestError": "Failed to test AI connection",
+    "aiSave": "Save settings",
+    "aiSaveSuccess": "AI settings saved.",
+    "aiSaveError": "Failed to save AI settings",
+    "aiLoadError": "Failed to load AI settings"
   },
   "chat": {
     "title": "OzyShield AI Assistant",
@@ -192,7 +218,8 @@
     "stepSnapshot": "Reading live node & log snapshot...",
     "stepInvestigating": "Investigating root cause...",
     "stepPlanning": "Planning safe HITL fix...",
-    "solveAction": "Solve / Fix"
+    "solveAction": "Solve / Fix",
+    "incidentPrefill": "Help me diagnose and guide remediation for the {{service}} incident on {{node}}."
   },
   "teams": {
     "title": "Teams",
@@ -204,5 +231,16 @@
     "activeIncidents": "Active incidents",
     "resolvedIncidents": "Resolved",
     "delete": "Delete"
+  },
+  "simulate": {
+    "button": "Simulate incident",
+    "running": "Simulating...",
+    "menuTitle": "Test scenarios",
+    "error": "Failed to simulate incident",
+    "scenarios": {
+      "supabase_auth_down": "Supabase Auth down",
+      "disk_critical": "Critical disk (>95%)",
+      "postgres_lock": "PostgreSQL lock"
+    }
   }
 }

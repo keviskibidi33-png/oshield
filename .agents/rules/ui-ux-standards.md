@@ -25,3 +25,4 @@ description: >-
 
 4. **Cards & Visual Hierarchy**:
    - Every KPI, node summary, incident, or approval card must include a semantic Material Symbol icon badge and accessible status contrast in both themes.
+   - **Zero Unicode Emojis & `<AIIcon />`**: Never use Unicode emojis anywhere in `system/src/**` or `system/index.html` (enforced by `ZeroEmojiPolicy.test.js`). Use `<AIIcon />` (`system/src/components/shared/AIIcon.jsx`) for all AI surfaces instead of `smart_toy`, `neurology`, or `auto_awesome`.

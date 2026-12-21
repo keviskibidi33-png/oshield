@@ -17,3 +17,4 @@ Plataforma Human-in-the-Loop (HITL) para monitoreo, diagnóstico IA (solo lectur
 - Todo cambio de esquema SQL requiere una migración versionada en `server/migrations/`.
 - Toda función o método público debe tener comentario GoDoc y pruebas unitarias (objetivo >= 80% de cobertura en paquetes nuevos).
 - Mensajes de commit convencionales (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`).
+- **Política Cero Emojis Unicode e `<AIIcon />`**: Prohibido usar emojis Unicode en código fuente, UI o documentación operativa; usar `<AIIcon />` en `system/` para todas las superficies de IA (validado por `ZeroEmojiPolicy.test.js`).

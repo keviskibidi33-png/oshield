@@ -3,11 +3,12 @@ import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { Modal } from '../../components/shared/Modal'
+import { AIIcon } from '../../components/shared/AIIcon'
 import { ApprovalSheet } from '../approvals/ApprovalSheet'
 
 const CHAT_TIMEOUT_MS = 30000
 
-export function ChatPanel({ nodeId = '' }) {
+export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const { t, lang } = useI18n()
   const { isOwner } = useAuth()
   const [sessionId, setSessionId] = useState('')
@@ -25,6 +26,16 @@ export function ChatPanel({ nodeId = '' }) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }, [messages, busy, progressStep])
+
+  useEffect(() => {
+    if (incidentContext?.id) {
+      const prompt = t('chat.incidentPrefill', {
+        service: incidentContext.service || '',
+        node: incidentContext.node_id || '',
+      })
+      setInput((prev) => prev || prompt)
+    }
+  }, [incidentContext?.id, incidentContext?.service, incidentContext?.node_id, t])
 
   useEffect(() => {
     if (!isOwner) return
@@ -187,7 +198,7 @@ export function ChatPanel({ nodeId = '' }) {
       <div className="flex-1 overflow-y-auto custom-scrollbar py-4 space-y-4">
         {messages.length === 0 && (
           <div className="py-10 text-center space-y-2 text-on-surface-variant">
-            <span className="material-symbols-outlined text-primary text-[36px]">smart_toy</span>
+            <AIIcon size={36} className="text-primary mx-auto" />
             <p className="text-sm font-medium text-on-surface">{t('chat.title')}</p>
             <p className="text-xs max-w-xs mx-auto">{t('chat.subtitle')}</p>
           </div>
@@ -302,7 +313,7 @@ export function ChatPanel({ nodeId = '' }) {
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-on-surface-variant">
           <div className="flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-[14px]">neurology</span>
+            <AIIcon size={14} />
             <span>{t('chat.modelLabel')}:</span>
           </div>
           {aiMode === 'openai_compat' && models.length > 0 ? (

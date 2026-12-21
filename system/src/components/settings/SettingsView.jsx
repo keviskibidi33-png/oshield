@@ -4,6 +4,13 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
 import { useI18n } from '../../contexts/I18nContext'
 import { api, getApiBase } from '../../lib/api'
+import { AIIcon } from '../shared/AIIcon'
+
+const AI_PRESETS = [
+  { label: 'OpenCode Zen', url: 'https://opencode.ai/zen/v1' },
+  { label: 'OpenCode Inference', url: 'https://opencode.ai/inference/openai/v1' },
+  { label: 'OpenAI', url: 'https://api.openai.com/v1' },
+]
 
 export function SettingsView() {
   const { user, config, isOwner } = useAuth()
@@ -17,12 +24,90 @@ export function SettingsView() {
   const [totpMsg, setTotpMsg] = useState('')
   const [totpErr, setTotpErr] = useState('')
   const [devices, setDevices] = useState([])
+  const [aiBaseUrl, setAiBaseUrl] = useState('')
+  const [aiApiKey, setAiApiKey] = useState('')
+  const [aiKeyMasked, setAiKeyMasked] = useState('')
+  const [aiHasKey, setAiHasKey] = useState(false)
+  const [aiModel, setAiModel] = useState('')
+  const [aiModels, setAiModels] = useState([])
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiTesting, setAiTesting] = useState(false)
+  const [aiSaving, setAiSaving] = useState(false)
+  const [aiMsg, setAiMsg] = useState('')
+  const [aiErr, setAiErr] = useState('')
 
   useEffect(() => {
     if (tab === 'security' && isOwner) {
       api.get('/devices').then((d) => setDevices(d || [])).catch(() => setDevices([]))
     }
-  }, [tab, isOwner])
+    if (tab === 'ai' && isOwner) {
+      setAiLoading(true)
+      setAiErr('')
+      api.get('/ai/settings')
+        .then((res) => {
+          setAiBaseUrl(res?.base_url || '')
+          setAiModel(res?.model || '')
+          setAiKeyMasked(res?.api_key_masked || '')
+          setAiHasKey(Boolean(res?.has_api_key))
+          setAiApiKey('')
+          if (Array.isArray(res?.models)) setAiModels(res.models)
+        })
+        .catch((err) => setAiErr(err.message || t('settings.aiLoadError')))
+        .finally(() => setAiLoading(false))
+    }
+  }, [tab, isOwner, t])
+
+  async function handleTestAI() {
+    setAiTesting(true)
+    setAiMsg('')
+    setAiErr('')
+    try {
+      const res = await api.post(
+        '/ai/test',
+        {
+          base_url: aiBaseUrl.trim(),
+          api_key: aiApiKey.trim(),
+          model: aiModel.trim(),
+        },
+        { timeout: 15000 }
+      )
+      if (Array.isArray(res?.models) && res.models.length > 0) {
+        setAiModels(res.models)
+        if (!aiModel.trim()) setAiModel(res.models[0])
+      }
+      setAiMsg(t('settings.aiTestSuccess'))
+    } catch (err) {
+      setAiErr(err.message || t('settings.aiTestError'))
+    } finally {
+      setAiTesting(false)
+    }
+  }
+
+  async function handleSaveAI(e) {
+    e.preventDefault()
+    setAiSaving(true)
+    setAiMsg('')
+    setAiErr('')
+    try {
+      const res = await api.put(
+        '/ai/settings',
+        {
+          base_url: aiBaseUrl.trim(),
+          api_key: aiApiKey.trim(),
+          model: aiModel.trim(),
+        },
+        { timeout: 10000 }
+      )
+      if (res?.api_key_masked) setAiKeyMasked(res.api_key_masked)
+      if (typeof res?.has_api_key === 'boolean') setAiHasKey(res.has_api_key)
+      setAiApiKey('')
+      setAiMsg(t('settings.aiSaveSuccess'))
+    } catch (err) {
+      setAiErr(err.message || t('settings.aiSaveError'))
+    } finally {
+      setAiSaving(false)
+    }
+  }
 
   async function startTOTP() {
     setTotpErr('')
@@ -51,7 +136,10 @@ export function SettingsView() {
   const tabs = [
     { id: 'appearance', label: t('settings.tabAppearance'), icon: 'palette' },
     { id: 'security', label: t('settings.tabSecurity'), icon: 'security' },
-    ...(isOwner ? [{ id: 'server', label: t('settings.tabServer'), icon: 'dns' }] : []),
+    ...(isOwner ? [
+      { id: 'ai', label: t('settings.tabAI'), icon: 'ai' },
+      { id: 'server', label: t('settings.tabServer'), icon: 'dns' },
+    ] : []),
   ]
 
   return (
@@ -74,7 +162,7 @@ export function SettingsView() {
                 : 'bg-surface-container-lowest text-on-surface-variant border-outline-variant'
             }`}
           >
-            <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+            {item.icon === 'ai' ? <AIIcon size={16} /> : <span className="material-symbols-outlined text-[16px]">{item.icon}</span>}
             {item.label}
           </button>
         ))}
@@ -93,7 +181,7 @@ export function SettingsView() {
                   : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
               }`}
             >
-              <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+              {item.icon === 'ai' ? <AIIcon size={18} /> : <span className="material-symbols-outlined text-[18px]">{item.icon}</span>}
               {item.label}
             </button>
           ))}
@@ -221,6 +309,128 @@ export function SettingsView() {
                 </button>
                 <span className="text-xs text-on-surface-variant">{(devices || []).length} devices</span>
               </div>
+            </section>
+          )}
+
+          {tab === 'ai' && isOwner && (
+            <section className="tonal-card p-5 md:p-6 rounded-2xl space-y-5">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary/15 flex items-center justify-center">
+                  <AIIcon size={20} className="text-primary" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-on-surface">{t('settings.tabAI')}</h2>
+                  <p className="text-xs text-on-surface-variant">{t('settings.aiSubtitle')}</p>
+                </div>
+              </div>
+
+              {aiLoading ? (
+                <div className="py-6 text-xs text-on-surface-variant">{t('common.loading')}</div>
+              ) : (
+                <form onSubmit={handleSaveAI} className="space-y-4">
+                  <div className="space-y-2">
+                    <label htmlFor="ai-base-url" className="block text-xs font-semibold text-on-surface">
+                      {t('settings.aiBaseUrl')}
+                    </label>
+                    <input
+                      id="ai-base-url"
+                      type="url"
+                      value={aiBaseUrl}
+                      onChange={(e) => setAiBaseUrl(e.target.value)}
+                      placeholder="https://api.openai.com/v1"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
+                    />
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {AI_PRESETS.map((preset) => (
+                        <button
+                          key={preset.url}
+                          type="button"
+                          onClick={() => setAiBaseUrl(preset.url)}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                            aiBaseUrl === preset.url
+                              ? 'bg-primary/15 text-primary border-primary/40'
+                              : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="ai-api-key" className="block text-xs font-semibold text-on-surface">
+                      {t('settings.aiApiKey')}
+                    </label>
+                    <input
+                      id="ai-api-key"
+                      type="password"
+                      value={aiApiKey}
+                      onChange={(e) => setAiApiKey(e.target.value)}
+                      placeholder={aiHasKey ? (aiKeyMasked || '••••••••') : t('settings.aiApiKeyPlaceholder')}
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
+                    />
+                    {aiHasKey && (
+                      <p className="text-[11px] text-on-surface-variant">
+                        {t('settings.aiKeyConfigured')}: <span className="font-mono">{aiKeyMasked || '••••••••'}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="ai-model" className="block text-xs font-semibold text-on-surface">
+                      {t('settings.aiModel')}
+                    </label>
+                    {aiModels.length > 0 ? (
+                      <select
+                        id="ai-model"
+                        value={aiModel}
+                        onChange={(e) => setAiModel(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
+                      >
+                        <option value="">{t('settings.aiSelectModel')}</option>
+                        {aiModels.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="ai-model"
+                        type="text"
+                        value={aiModel}
+                        onChange={(e) => setAiModel(e.target.value)}
+                        placeholder="gpt-4o-mini"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-sm font-mono text-on-surface focus:outline-none focus:border-primary"
+                      />
+                    )}
+                  </div>
+
+                  {aiErr && (
+                    <p className="text-xs text-error bg-error/10 border border-error/30 rounded-xl px-3 py-2">{aiErr}</p>
+                  )}
+                  {aiMsg && (
+                    <p className="text-xs text-success bg-success/10 border border-success/30 rounded-xl px-3 py-2">{aiMsg}</p>
+                  )}
+
+                  <div className="flex flex-wrap gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleTestAI}
+                      disabled={aiTesting || !aiBaseUrl.trim()}
+                      className="min-h-[44px] px-4 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container disabled:opacity-50"
+                    >
+                      {aiTesting ? t('settings.aiTesting') : t('settings.aiTestConnection')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={aiSaving}
+                      className="min-h-[44px] px-5 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                    >
+                      {aiSaving ? t('common.saving') : t('settings.aiSave')}
+                    </button>
+                  </div>
+                </form>
+              )}
             </section>
           )}
 

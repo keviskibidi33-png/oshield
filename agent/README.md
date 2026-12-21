@@ -1,10 +1,10 @@
-# 🛡️ OzyShield Monitoring Agent
+# OzyShield Monitoring Agent
 
 The **OzyShield Agent** is an ultra-lightweight, high-performance daemon written in Go. It runs locally on client servers (VMs) to perform real-time error log tailing with **Zero-Knowledge Sanitization** before transmitting telemetry data back to the central OzyShield API.
 
 ---
 
-## 🚀 Key Features
+## Key Features
 
 * **Zero-Knowledge Sanitization**: Leverages local Regex engine and the Luhn check algorithm to redact credit cards, database connection URIs, access tokens, email addresses, and passwords before they leave the machine.
 * **Smart Rate Limiting**: Uses a token bucket rate limiter to prevent telemetry storms from consuming downstream AI API budgets.
@@ -14,7 +14,7 @@ The **OzyShield Agent** is an ultra-lightweight, high-performance daemon written
 
 ---
 
-## 🛠️ Configuration
+## Configuration
 
 The agent loads configurations through environment variables or command-line flags (environment variables take priority):
 
@@ -27,7 +27,7 @@ The agent loads configurations through environment variables or command-line fla
 
 ---
 
-## 🏗️ Building from Source
+## Building from Source
 
 To compile the agent binary from source:
 
@@ -44,7 +44,7 @@ To compile the agent binary from source:
 
 ---
 
-## 📦 Production Deployment
+## Production Deployment
 
 For production VM deployments, use the universal installer script served by your OzyShield API server:
 

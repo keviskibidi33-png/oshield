@@ -16,7 +16,8 @@
     "error": "Error",
     "retry": "Reintentar ahora",
     "unknown": "Desconocido",
-    "connectionError": "No se pudo conectar con el servidor OzyShield"
+    "connectionError": "No se pudo conectar con el servidor OzyShield",
+    "saving": "Guardando..."
   },
   "nav": {
     "dashboard": "Panel",
@@ -36,7 +37,8 @@
     "noNotifications": "Sin alertas pendientes",
     "deployNode": "Instalar nodo",
     "roleOwner": "Propietario",
-    "roleMember": "Miembro"
+    "roleMember": "Miembro",
+    "newCriticalIncidents": "{{count}} nuevo(s) incidente(s) crítico(s)"
   },
   "login": {
     "title": "Acceso a OzyShield",
@@ -114,7 +116,15 @@
     "actionsTitle": "Gestión",
     "acknowledge": "Marcar en revisión",
     "resolve": "Marcar resuelto",
-    "annul": "Anular"
+    "annul": "Anular",
+    "reviewPlan": "Revisar plan a detalle",
+    "applyPlan": "Aplicar plan",
+    "rediagnose": "Re-diagnosticar con IA",
+    "rediagnosing": "Re-diagnosticando...",
+    "rediagnoseError": "Error al re-diagnosticar",
+    "openGuidedChat": "Abrir guía asistida en chat",
+    "planDetailsTitle": "Detalle del plan HITL",
+    "planDetailsHint": "Revisa los pasos sugeridos y la evidencia antes de aprobar la ejecución en ApprovalSheet."
   },
   "approval": {
     "manualOnly": "Sin acción automática del catálogo. Sigue los pasos de revisión manual.",
@@ -166,7 +176,23 @@
     "registrationPolicy": "Registro público",
     "disabled": "Deshabilitado (seguro)",
     "enabled": "Habilitado",
-    "managedByEnv": "Gestionado por variables de entorno en Coolify."
+    "managedByEnv": "Gestionado por variables de entorno en Coolify.",
+    "tabAI": "Motor IA",
+    "aiSubtitle": "Configura el proveedor OpenAI-compatible para diagnóstico y chat.",
+    "aiBaseUrl": "URL base del proveedor",
+    "aiApiKey": "API Key",
+    "aiApiKeyPlaceholder": "sk-...",
+    "aiKeyConfigured": "Clave configurada",
+    "aiModel": "Modelo",
+    "aiSelectModel": "Selecciona un modelo",
+    "aiTestConnection": "Probar conexión",
+    "aiTesting": "Probando...",
+    "aiTestSuccess": "Conexión exitosa con el proveedor IA.",
+    "aiTestError": "Error al probar la conexión IA",
+    "aiSave": "Guardar configuración",
+    "aiSaveSuccess": "Configuración IA guardada.",
+    "aiSaveError": "Error al guardar configuración IA",
+    "aiLoadError": "No se pudo cargar la configuración IA"
   },
   "chat": {
     "title": "Asistente OzyShield IA",
@@ -192,7 +218,8 @@
     "stepSnapshot": "Leyendo snapshot de nodos y logs...",
     "stepInvestigating": "Investigando causa raíz...",
     "stepPlanning": "Planeando solución segura (HITL)...",
-    "solveAction": "Solucionar / Corregir"
+    "solveAction": "Solucionar / Corregir",
+    "incidentPrefill": "Ayúdame a diagnosticar y guiar la remediación del incidente de {{service}} en {{node}}."
   },
   "teams": {
     "title": "Equipos",
@@ -204,5 +231,16 @@
     "activeIncidents": "Incidentes activos",
     "resolvedIncidents": "Resueltos",
     "delete": "Eliminar"
+  },
+  "simulate": {
+    "button": "Simular incidente",
+    "running": "Simulando...",
+    "menuTitle": "Escenarios de prueba",
+    "error": "Error al simular incidente",
+    "scenarios": {
+      "supabase_auth_down": "Supabase Auth caído",
+      "disk_critical": "Disco crítico (>95%)",
+      "postgres_lock": "Bloqueo en PostgreSQL"
+    }
   }
 }

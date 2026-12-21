@@ -4,6 +4,7 @@ import { usePolling } from '../../hooks/useApi'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
 import { Badge } from '../shared/Badge'
+import { SimulateIncidentMenu } from '../shared/SimulateIncidentMenu'
 
 export function LogsView() {
   const navigate = useNavigate()
@@ -53,14 +54,17 @@ export function LogsView() {
           <h1 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">{t('logs.title')}</h1>
           <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">{t('logs.subtitle')}</p>
         </div>
-        <button
-          type="button"
-          onClick={exportCSV}
-          className="min-h-[42px] px-4 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-xs font-semibold text-on-surface flex items-center justify-center gap-1.5 hover:bg-surface-container"
-        >
+        <div className="flex flex-wrap items-center gap-2">
+          <SimulateIncidentMenu />
+          <button
+            type="button"
+            onClick={exportCSV}
+            className="min-h-[42px] px-4 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-xs font-semibold text-on-surface flex items-center justify-center gap-1.5 hover:bg-surface-container"
+          >
           <span className="material-symbols-outlined text-[18px]">download</span>
           {t('logs.exportCsv')}
-        </button>
+          </button>
+        </div>
       </div>
 
       {/* Real KPI Summary */}

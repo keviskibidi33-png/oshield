@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { usePolling } from '../../hooks/useApi'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
+import { AIIcon } from '../shared/AIIcon'
+import { SimulateIncidentMenu } from '../shared/SimulateIncidentMenu'
 import { Badge } from '../shared/Badge'
 
 function isNodeOnline(lastSeen) {
@@ -61,16 +63,19 @@ export function DashboardView({ onOpenChat }) {
           <h1 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">{t('dashboard.title')}</h1>
           <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">{t('dashboard.subtitle')}</p>
         </div>
-        {onOpenChat && (
-          <button
-            type="button"
-            onClick={onOpenChat}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary text-xs md:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:opacity-90 transition-opacity"
-          >
-            <span className="material-symbols-outlined text-[18px]">smart_toy</span>
-            {t('dashboard.openAssistant')}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <SimulateIncidentMenu />
+          {onOpenChat && (
+            <button
+              type="button"
+              onClick={onOpenChat}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary text-xs md:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:opacity-90 transition-opacity"
+            >
+              <AIIcon size={18} />
+              {t('dashboard.openAssistant')}
+            </button>
+          )}
+        </div>
       </div>
 
       {errorNodes && (

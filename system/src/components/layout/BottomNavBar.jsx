@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { useI18n } from '../../contexts/I18nContext'
+import { AIIcon } from '../shared/AIIcon'
 
 export function BottomNavBar({ criticalCount = 0 }) {
   const { pathname } = useLocation()
@@ -9,7 +10,7 @@ export function BottomNavBar({ criticalCount = 0 }) {
     { path: '/', label: t('nav.dashboard'), icon: 'dashboard' },
     { path: '/nodes', label: t('nav.nodes'), icon: 'dns' },
     { path: '/logs', label: t('nav.logs'), icon: 'warning', badge: criticalCount },
-    { path: '/assistant', label: t('nav.assistant'), icon: 'smart_toy' },
+    { path: '/assistant', label: t('nav.assistant'), icon: 'ai' },
     { path: '/settings', label: t('nav.settings'), icon: 'settings' },
   ]
 
@@ -31,12 +32,16 @@ export function BottomNavBar({ criticalCount = 0 }) {
                 active ? 'text-primary' : 'text-on-surface-variant'
               }`}
             >
-              <span
-                className="material-symbols-outlined text-[22px]"
-                style={active ? { fontVariationSettings: "'FILL' 1" } : undefined}
-              >
-                {tab.icon}
-              </span>
+              {tab.icon === 'ai' ? (
+                <AIIcon size={22} />
+              ) : (
+                <span
+                  className="material-symbols-outlined text-[22px]"
+                  style={active ? { fontVariationSettings: "'FILL' 1" } : undefined}
+                >
+                  {tab.icon}
+                </span>
+              )}
               <span className="truncate max-w-[68px]">{tab.label}</span>
               {tab.badge > 0 && (
                 <span className="absolute top-1.5 right-4 min-w-[16px] h-4 px-1 rounded-full bg-error text-on-error text-[9px] font-bold flex items-center justify-center">

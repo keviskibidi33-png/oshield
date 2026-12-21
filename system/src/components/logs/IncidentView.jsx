@@ -1,16 +1,21 @@
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { usePolling } from '../../hooks/useApi'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
+import { AIIcon } from '../shared/AIIcon'
 import { ApprovalSheet } from '../../features/approvals/ApprovalSheet'
 import { Badge } from '../shared/Badge'
 
-export function IncidentView() {
+export function IncidentView({ onOpenChat }) {
   const { id: incidentId } = useParams()
   const navigate = useNavigate()
   const { t, formatRelativeTime, formatDateTime } = useI18n()
   const [updating, setUpdating] = useState(false)
+  const [rediagnosing, setRediagnosing] = useState(false)
+  const [rediagnoseErr, setRediagnoseErr] = useState('')
+  const [showPlanDetails, setShowPlanDetails] = useState(false)
+  const approvalRef = useRef(null)
 
   const fetchIncidents = useCallback(() => api.get('/incidents'), [])
   const { data: incidents, loading, refetch } = usePolling(fetchIncidents, 5000)
@@ -95,7 +100,9 @@ export function IncidentView() {
       </div>
 
       {/* HITL Approval Sheet */}
-      <ApprovalSheet incident={incident} onCompleted={refetch} />
+      <div ref={approvalRef} tabIndex={-1} className="focus:outline-none">
+        <ApprovalSheet incident={incident} onCompleted={refetch} />
+      </div>
 
       {/* 4 Summary Cards with Icons */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
@@ -146,11 +153,80 @@ export function IncidentView() {
 
       {/* Diagnosis & Evidence */}
       <div className="tonal-card p-5 rounded-2xl space-y-4">
-        <div className="flex items-center gap-2.5">
-          <span className="material-symbols-outlined text-primary">auto_awesome</span>
-          <h2 className="text-base font-semibold text-on-surface">{t('incident.diagnosisTitle')}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <AIIcon size={20} className="text-primary" />
+            <h2 className="text-base font-semibold text-on-surface">{t('incident.diagnosisTitle')}</h2>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPlanDetails((v) => !v)}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container"
+            >
+              {t('incident.reviewPlan')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                approvalRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+                approvalRef.current?.focus?.()
+              }}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:opacity-90"
+            >
+              {t('incident.applyPlan')}
+            </button>
+            <button
+              type="button"
+              disabled={rediagnosing}
+              onClick={async () => {
+                setRediagnosing(true)
+                setRediagnoseErr('')
+                try {
+                  await api.post(`/incidents/${incidentId}/diagnose`, {}, { timeout: 30000 })
+                  await refetch()
+                } catch (err) {
+                  setRediagnoseErr(err.message || t('incident.rediagnoseError'))
+                } finally {
+                  setRediagnosing(false)
+                }
+              }}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-primary/30 bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/15 disabled:opacity-50"
+            >
+              {rediagnosing ? t('incident.rediagnosing') : t('incident.rediagnose')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ctx = {
+                  id: incident.id,
+                  node_id: incident.node_id,
+                  service: incident.service,
+                  diagnosis: incident.diagnosis,
+                }
+                if (onOpenChat && window.innerWidth >= 768) {
+                  onOpenChat(ctx)
+                } else {
+                  navigate('/assistant', { state: { incidentContext: ctx } })
+                }
+              }}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container flex items-center gap-1.5"
+            >
+              <AIIcon size={16} className="text-primary" />
+              {t('incident.openGuidedChat')}
+            </button>
+          </div>
         </div>
+        {rediagnoseErr && (
+          <p className="text-xs text-error bg-error/10 border border-error/30 rounded-xl px-3 py-2">{rediagnoseErr}</p>
+        )}
         <p className="text-sm text-on-surface leading-relaxed">{incident.diagnosis || '—'}</p>
+        {showPlanDetails && (
+          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface-variant space-y-1">
+            <div className="font-semibold text-on-surface">{t('incident.planDetailsTitle')}</div>
+            <p>{t('incident.planDetailsHint')}</p>
+          </div>
+        )}
 
         {incident.remediation?.length > 0 && (
           <div className="space-y-2">

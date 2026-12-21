@@ -17,3 +17,5 @@ description: >-
    - Check `Dark`, `Light`, and `System` modes across `LoginView`, `Dashboard`, `Nodes`, `Logs`, `IncidentView`, `AssistantView`, and `Settings`.
    - Verify mobile viewport (`390x844`) has no horizontal overflow, bottom navigation is reachable with one hand, and all KPI/summary cards include icons.
 4. **Report**: Summarize findings by `file:line` with Pass/Fail status.
+
+- Verify **Zero Unicode Emojis** and **`<AIIcon />`** usage (no `smart_toy`, `neurology`, `auto_awesome`, or Unicode emojis in `system/src/**` or `system/index.html`).

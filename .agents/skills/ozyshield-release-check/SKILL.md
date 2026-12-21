@@ -17,3 +17,5 @@ description: >-
 4. **Frontend (`system/`)**:
    - Run `npx vitest run` and `npm run build`.
 5. **Docs**: Confirm `AGENTS.md` files reflect any structural or convention changes.
+
+- Verify `ZeroEmojiPolicy.test.js` passes (no Unicode emojis or `smart_toy` in `system/src/**` and `system/index.html`, and `<AIIcon />` used for AI surfaces).

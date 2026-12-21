@@ -1,9 +1,11 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react'
 import { api } from '../lib/api'
+import { useI18n } from './I18nContext'
 
 const NotificationContext = createContext(null)
 
 export function NotificationProvider({ children }) {
+  const { t } = useI18n()
   const [notifications, setNotifications] = useState([])
   const [permission, setPermission] = useState('default')
   const lastIncidentCount = useRef(0)
@@ -45,7 +47,7 @@ export function NotificationProvider({ children }) {
     setNotifications([])
   }, [])
 
-  const showDesktopNotification = useCallback((title, body, icon = '🛡️') => {
+  const showDesktopNotification = useCallback((title, body) => {
     if (permission !== 'granted') return
     try {
       const n = new Notification(title, {
@@ -72,7 +74,7 @@ export function NotificationProvider({ children }) {
         const criticalNew = incidents.filter(i => i.status === 'critical')
         if (lastIncidentCount.current > 0 && criticalNew.length > lastIncidentCount.current) {
           const diff = criticalNew.length - lastIncidentCount.current
-          const title = `🚨 ${diff} New Critical Incident${diff > 1 ? 's' : ''}`
+          const title = t('nav.newCriticalIncidents', { count: diff })
           const body = criticalNew.slice(0, 3).map(i => `${i.node_id}: ${i.service}`).join('\n')
           addNotification({ type: 'incident', title, body, severity: 'critical' })
           showDesktopNotification(title, body)
