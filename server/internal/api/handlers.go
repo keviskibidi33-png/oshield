@@ -16,10 +16,11 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/engine"
 )
 
-// ServerAPI encapsulates the store, auth token manager, and diagnostics cache for API handlers.
+// ServerAPI encapsulates the store, auth token manager, diagnoser, and diagnostics cache for API handlers.
 type ServerAPI struct {
 	Store     db.Store
 	Cache     *engine.DiagnosticsCache
+	Diagnoser engine.Diagnoser
 	Tokens    *auth.TokenManager
 	teams     *TeamStore
 	Cfg       *config.Config
@@ -34,6 +35,7 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 	api := &ServerAPI{
 		Store:     store,
 		Cache:     cache,
+		Diagnoser: engine.NewDefaultDiagnoser(),
 		Tokens:    auth.NewTokenManager(cfg.JWTSecret),
 		teams:     NewTeamStore(),
 		Cfg:       cfg,

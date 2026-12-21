@@ -10,6 +10,7 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/auth"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
+	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
 // Heartbeat updates node liveness, agent version, mode, and reported allowlist.
@@ -76,7 +77,18 @@ func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request
 	}
 
 	fingerprint := p.NodeID + ":" + p.Kind + ":" + p.Resource
-	diag := engine.AnalyzeLog(p.LogLine, p.Service)
+	diag, err := api.Diagnoser.Diagnose(r.Context(), engine.IncidentContext{
+		NodeID:      p.NodeID,
+		Kind:        p.Kind,
+		Resource:    p.Resource,
+		Service:     p.Service,
+		LogLine:     p.LogLine,
+		ContextLogs: p.ContextLogs,
+		Allowlist:   catalog.NodeAllowlist{NodeID: p.NodeID},
+	})
+	if err != nil {
+		diag = engine.Diagnosis{Cause: "Error ejecutando diagnóstico", ManualOnly: true}
+	}
 
 	tok, _ := auth.RandomToken(6)
 	inc := db.Incident{
@@ -89,8 +101,8 @@ func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request
 		ContextLogs: p.ContextLogs,
 		Service:     p.Service,
 		Diagnosis:   diag.Cause,
-		Remediation: diag.Steps,
-		Status:      "critical",
+		Remediation: diag.Evidence,
+		Status:      "diagnosed",
 		Timestamp:   p.Timestamp,
 	}
 
