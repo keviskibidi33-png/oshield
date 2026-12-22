@@ -21,6 +21,7 @@ type Config struct {
 	DatabaseURL       string
 	CORSOrigins       []string
 	WebDir            string
+	ArtifactDir       string
 }
 
 // Load reads .env (if present) and populates Config from environment variables.
@@ -60,6 +61,7 @@ func Load() *Config {
 		DatabaseURL:       dbURL,
 		CORSOrigins:       corsOrigins,
 		WebDir:            getEnv("OZY_WEB_DIR", ""),
+		ArtifactDir:       getEnv("OZY_ARTIFACT_DIR", ""),
 	}
 }
 

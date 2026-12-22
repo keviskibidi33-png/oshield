@@ -360,5 +360,14 @@
       "disk_critical": "Disco crítico (>95%)",
       "postgres_lock": "Bloqueo en PostgreSQL"
     }
+  },
+  "deploy": {
+    "nodeId": "ID del nodo",
+    "nodeIdPlaceholder": "vm100 o pve",
+    "generateToken": "Generar token",
+    "generating": "Generando...",
+    "tokenOnce": "El token se muestra una sola vez. Se guarda solo su hash en el servidor.",
+    "tokenError": "No se pudo generar el token del nodo.",
+    "commandHint": "Ingresa el ID del nodo y genera un token para obtener el comando de instalación."
   }
 }

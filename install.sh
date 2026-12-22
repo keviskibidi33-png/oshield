@@ -1,74 +1,118 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# OzyShield Hardened Node Installer (docker | pve)
-# Usage:
-#   OZY_CLIENT_TOKEN="<node_token>" OZY_SERVER_URL="https://ubuntu-geofal.tailcbb84a.ts.net" sudo -E bash install.sh --mode docker
+# OzyShield hardened node installer (docker | pve)
+# The installer authenticates to the central API with the per-node token and
+# downloads the exact binaries, checksums and allowlist from that server.
 
 MODE="docker"
+NODE_ID="${OZY_NODE_ID:-$(hostname)}"
+SERVER_URL="${OZY_SERVER_URL:-https://ubuntu-geofal.tailcbb84a.ts.net}"
+TOKEN="${OZY_CLIENT_TOKEN:-}"
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --mode) MODE="$2"; shift 2 ;;
-    *) echo "Unknown arg: $1"; exit 1 ;;
+    --mode) MODE="${2:-}"; shift 2 ;;
+    --node) NODE_ID="${2:-}"; shift 2 ;;
+    --server) SERVER_URL="${2:-}"; shift 2 ;;
+    *) echo "Unknown arg: $1" >&2; exit 1 ;;
   esac
 done
 
-if [[ "$EUID" -ne 0 ]]; then
-  echo "Error: run as root (sudo -E)" >&2
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "Error: run as root (sudo -E bash install.sh)" >&2
   exit 1
 fi
-
-OZY_SERVER_URL="${OZY_SERVER_URL:-https://ubuntu-geofal.tailcbb84a.ts.net}"
-OZY_NODE_ID="${OZY_NODE_ID:-$(hostname)}"
-OZY_CLIENT_TOKEN="${OZY_CLIENT_TOKEN:-}"
-if [[ -z "$OZY_CLIENT_TOKEN" ]]; then
-  read -rsp "Enter OZY_CLIENT_TOKEN for node ${OZY_NODE_ID}: " OZY_CLIENT_TOKEN
-  echo
+if [[ "${MODE}" != "docker" && "${MODE}" != "pve" ]]; then
+  echo "Error: --mode must be docker or pve" >&2
+  exit 1
 fi
-if [[ -z "$OZY_CLIENT_TOKEN" ]]; then
+if [[ -z "${NODE_ID}" ]]; then
+  echo "Error: --node is required" >&2
+  exit 1
+fi
+if [[ -z "${TOKEN}" ]]; then
   echo "Error: OZY_CLIENT_TOKEN is required" >&2
   exit 1
 fi
 
-# 1. Create unprivileged ozyagent user
+SERVER_URL="${SERVER_URL%/}"
+ARTIFACT_BASE="${OZY_ARTIFACT_BASE:-${SERVER_URL}/v1/agent/artifacts}"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${TMP_DIR}"' EXIT
+
+fetch_artifact() {
+  local name="$1" dest="$2"
+  curl -fsSL --retry 3 --max-time 60 \
+    -H "Authorization: Bearer ${TOKEN}" \
+    "${ARTIFACT_BASE}/${name}" -o "${dest}"
+}
+
+case "$(uname -m)" in
+  x86_64|amd64) ARCH="amd64" ;;
+  aarch64|arm64) ARCH="arm64" ;;
+  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+# 1. Obtain binaries: local ./bin when present (offline), otherwise download from server.
+if [[ -f "./bin/ozyagent" && -f "./bin/ozy-exec" ]]; then
+  cp "./bin/ozyagent" "${TMP_DIR}/ozyagent-${ARCH}"
+  cp "./bin/ozy-exec" "${TMP_DIR}/ozy-exec-${ARCH}"
+else
+  fetch_artifact "ozyagent-linux-${ARCH}" "${TMP_DIR}/ozyagent-${ARCH}"
+  fetch_artifact "ozy-exec-linux-${ARCH}" "${TMP_DIR}/ozy-exec-${ARCH}"
+  fetch_artifact "SHA256SUMS" "${TMP_DIR}/SHA256SUMS"
+  (cd "${TMP_DIR}" && grep -E " (ozyagent|ozy-exec)-linux-${ARCH}$" SHA256SUMS | sha256sum -c -)
+fi
+
+# 2. Unprivileged agent user and protected directories.
 if ! id -u ozyagent >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin ozyagent
 fi
-
-# 2. Install binaries (expects prebuilt binaries in ./bin or downloaded with checksum)
-install -d -m 0755 /usr/local/bin /etc/ozyshield /etc/ozyshield/trusted_devices.d /var/lib/ozyshield
+# Allow read access to /var/log/syslog when present.
+usermod -aG adm ozyagent >/dev/null 2>&1 || true
+install -d -m 0755 /usr/local/bin /etc/ozyshield /etc/ozyshield/trusted_devices.d /var/lib/ozyshield /var/lib/ozyshield/artifacts
 chown ozyagent:ozyagent /var/lib/ozyshield
+install -m 0755 -o root -g root "${TMP_DIR}/ozyagent-${ARCH}" /usr/local/bin/ozyagent
+install -m 0755 -o root -g root "${TMP_DIR}/ozy-exec-${ARCH}" /usr/local/bin/ozy-exec
 
-if [[ -f "./bin/ozyagent" && -f "./bin/ozy-exec" ]]; then
-  if [[ -f "./bin/SHA256SUMS" ]]; then
-    (cd ./bin && sha256sum -c SHA256SUMS)
-  fi
-  install -m 0755 -o root -g root ./bin/ozyagent /usr/local/bin/ozyagent
-  install -m 0755 -o root -g root ./bin/ozy-exec /usr/local/bin/ozy-exec
-else
-  echo "Place compiled ozyagent and ozy-exec in ./bin/ before running." >&2
-  exit 1
-fi
-
-# 3. Install allowlist.yaml (root-owned, dry_run by default)
+# 3. Install allowlist (root-owned, dry_run by default).
 if [[ ! -f /etc/ozyshield/allowlist.yaml ]]; then
   if [[ -f "./deploy/${MODE}/allowlist.yaml" ]]; then
     install -m 0644 -o root -g root "./deploy/${MODE}/allowlist.yaml" /etc/ozyshield/allowlist.yaml
+  elif [[ -f "./deploy/vm100/allowlist.yaml" && "${MODE}" == "docker" ]]; then
+    install -m 0644 -o root -g root "./deploy/vm100/allowlist.yaml" /etc/ozyshield/allowlist.yaml
+  else
+    fetch_artifact "allowlist-${MODE}.yaml" "${TMP_DIR}/allowlist-${MODE}.yaml"
+    install -m 0644 -o root -g root "${TMP_DIR}/allowlist-${MODE}.yaml" /etc/ozyshield/allowlist.yaml
   fi
 fi
 
-# 4. Write restricted sudoers rule for ozy-exec (no shell, no arbitrary args)
-SUDOERS_TMP=$(mktemp)
-echo "ozyagent ALL=(root) NOPASSWD: /usr/local/bin/ozy-exec" > "$SUDOERS_TMP"
-chmod 0440 "$SUDOERS_TMP"
-visudo -cf "$SUDOERS_TMP"
-mv "$SUDOERS_TMP" /etc/sudoers.d/ozyshield
+# 4. Read-only Docker socket proxy for docker-mode nodes.
+if [[ "${MODE}" == "docker" && -S /var/run/docker.sock ]] && command -v docker >/dev/null 2>&1; then
+  if docker compose version >/dev/null 2>&1; then
+    if [[ -f "./deploy/vm100/docker-socket-proxy.yml" ]]; then
+      cp "./deploy/vm100/docker-socket-proxy.yml" "${TMP_DIR}/docker-socket-proxy.yml"
+    else
+      fetch_artifact "docker-socket-proxy.yml" "${TMP_DIR}/docker-socket-proxy.yml"
+    fi
+    docker compose -f "${TMP_DIR}/docker-socket-proxy.yml" up -d >/dev/null 2>&1 || true
+  fi
+fi
 
-# 5. Write environment config (readable only by ozyagent)
+# 5. Restricted sudoers rule for ozy-exec only.
+SUDOERS_TMP="$(mktemp)"
+echo "ozyagent ALL=(root) NOPASSWD: /usr/local/bin/ozy-exec" > "${SUDOERS_TMP}"
+chmod 0440 "${SUDOERS_TMP}"
+visudo -cf "${SUDOERS_TMP}" >/dev/null
+install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/ozyshield
+rm -f "${SUDOERS_TMP}"
+
+# 6. Agent environment file (readable only by root and ozyagent).
 cat <<EOF > /etc/ozyshield/ozyagent.conf
-OZY_CLIENT_TOKEN="${OZY_CLIENT_TOKEN}"
-OZY_SERVER_URL="${OZY_SERVER_URL}"
-OZY_NODE_ID="${OZY_NODE_ID}"
+OZY_CLIENT_TOKEN="${TOKEN}"
+OZY_SERVER_URL="${SERVER_URL}"
+OZY_NODE_ID="${NODE_ID}"
 OZY_AGENT_MODE="${MODE}"
 OZY_ALLOWLIST_PATH="/etc/ozyshield/allowlist.yaml"
 OZY_DOCKER_PROXY_URL="http://127.0.0.1:2375"
@@ -76,10 +120,10 @@ EOF
 chown root:ozyagent /etc/ozyshield/ozyagent.conf
 chmod 0640 /etc/ozyshield/ozyagent.conf
 
-# 6. Systemd unit (hardened)
-cat <<EOF > /etc/systemd/system/ozyagent.service
+# 7. Hardened systemd unit.
+cat <<'EOF' > /etc/systemd/system/ozyagent.service
 [Unit]
-Description=OzyShield Monitoring & HITL Agent (${MODE})
+Description=OzyShield Monitoring & HITL Agent
 After=network-online.target tailscaled.service
 Wants=network-online.target
 
@@ -87,6 +131,7 @@ Wants=network-online.target
 Type=simple
 User=ozyagent
 Group=ozyagent
+SupplementaryGroups=adm
 EnvironmentFile=/etc/ozyshield/ozyagent.conf
 ExecStart=/usr/local/bin/ozyagent
 Restart=always
@@ -101,5 +146,6 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now ozyagent
-echo "OzyShield agent (${MODE}) installed in dry_run mode."
+systemctl enable ozyagent >/dev/null 2>&1 || true
+systemctl restart ozyagent
+echo "OzyShield agent (${MODE}) installed for node ${NODE_ID}; started in allowlist-configured mode."

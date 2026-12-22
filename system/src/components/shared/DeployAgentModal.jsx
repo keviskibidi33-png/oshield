@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Modal } from './Modal'
 import { useI18n } from '../../contexts/I18nContext'
-import { getApiBase } from '../../lib/api'
+import { api, getApiBase } from '../../lib/api'
 import { copyToClipboard } from '../../lib/clipboard'
 
 export function DeployAgentModal({ open, onClose }) {
@@ -9,14 +9,39 @@ export function DeployAgentModal({ open, onClose }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState('')
   const [mode, setMode] = useState('docker')
+  const [nodeId, setNodeId] = useState('vm100')
+  const [token, setToken] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   const serverOrigin = getApiBase().startsWith('http')
     ? getApiBase().replace(/\/v1$/, '')
     : window.location.origin
 
-  const command = `OZY_CLIENT_TOKEN="<NODE_TOKEN>" OZY_SERVER_URL="${serverOrigin}" sudo -E bash install.sh --mode ${mode}`
+  async function generateToken() {
+    const id = nodeId.trim()
+    if (!id || loading) return
+    setError('')
+    setCopyError('')
+    setCopied(false)
+    setLoading(true)
+    try {
+      const res = await api.post(`/nodes/${encodeURIComponent(id)}/token`, {})
+      setToken(res.token || '')
+    } catch (e) {
+      setToken('')
+      setError(e.message || t('deploy.tokenError'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const command = token
+    ? `curl -fsSL -H "Authorization: Bearer ${token}" "${serverOrigin}/v1/agent/install.sh" | OZY_CLIENT_TOKEN="${token}" OZY_SERVER_URL="${serverOrigin}" sudo -E bash -s -- --mode ${mode} --node "${nodeId.trim()}" --server "${serverOrigin}"`
+    : ''
 
   const handleCopy = async () => {
+    if (!command) return
     setCopyError('')
     const ok = await copyToClipboard(command)
     if (!ok) {
@@ -30,6 +55,37 @@ export function DeployAgentModal({ open, onClose }) {
   return (
     <Modal open={open} onClose={onClose} title={t('nav.deployNode')}>
       <div className="space-y-4">
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-on-surface-variant" htmlFor="deploy-node-id">
+            {t('deploy.nodeId')}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="deploy-node-id"
+              type="text"
+              value={nodeId}
+              onChange={(e) => {
+                setNodeId(e.target.value)
+                setToken('')
+              }}
+              placeholder={t('deploy.nodeIdPlaceholder')}
+              className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface outline-none focus:border-primary font-mono"
+            />
+            <button
+              type="button"
+              disabled={loading || !nodeId.trim()}
+              onClick={generateToken}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              <span className={`material-symbols-outlined text-[16px] ${loading ? 'animate-spin' : ''}`}>
+                {loading ? 'progress_activity' : 'key'}
+              </span>
+              {loading ? t('deploy.generating') : t('deploy.generateToken')}
+            </button>
+          </div>
+          <p className="text-[11px] text-on-surface-variant">{t('deploy.tokenOnce')}</p>
+        </div>
+
         <div className="flex gap-2">
           {['docker', 'pve'].map((m) => (
             <button
@@ -47,16 +103,29 @@ export function DeployAgentModal({ open, onClose }) {
           ))}
         </div>
 
-        <div className="bg-surface-container-low border border-outline-variant rounded-xl p-3 font-mono text-xs text-on-surface break-all">
-          {command}
-        </div>
+        {error && (
+          <p className="text-xs text-error bg-error/10 border border-error/30 rounded-xl px-3 py-2">
+            {error}
+          </p>
+        )}
+
+        {command ? (
+          <div className="bg-surface-container-low border border-outline-variant rounded-xl p-3 font-mono text-[11px] text-on-surface break-all leading-relaxed">
+            {command}
+          </div>
+        ) : (
+          <p className="text-xs text-on-surface-variant bg-surface-container-low border border-outline-variant rounded-xl px-3 py-2.5">
+            {t('deploy.commandHint')}
+          </p>
+        )}
 
         {copyError && <p className="text-xs text-error">{copyError}</p>}
         <div className="flex justify-end gap-2">
           <button
             type="button"
+            disabled={!command}
             onClick={handleCopy}
-            className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold flex items-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[16px]">content_copy</span>
             {copied ? t('common.copied') : t('common.copy')}
