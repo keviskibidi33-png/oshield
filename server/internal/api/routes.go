@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -45,9 +47,12 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("POST /v1/devices/enroll/start", chain(api.StartDeviceEnroll, cors, requireOwner))
 	mux.HandleFunc("POST /v1/devices/enroll/complete", chain(api.CompleteDeviceEnroll, cors, maxBody, requireOwner))
 	mux.HandleFunc("GET /v1/devices", chain(api.ListDevices, cors, requireOwner))
+	mux.HandleFunc("POST /v1/devices/{id}/revoke", chain(api.RevokeDevice, cors, requireOwner))
 	mux.HandleFunc("POST /v1/devices/fcm", chain(api.RegisterFCMToken, cors, maxBody, requireAnyUser))
 	mux.HandleFunc("POST /v1/approvals", chain(api.SubmitApproval, cors, maxBody, requireOwner))
 	mux.HandleFunc("POST /v1/approvals/{id}/reject", chain(api.RejectApproval, cors, requireOwner))
+	mux.HandleFunc("GET /v1/actions", chain(api.ListActions, cors, requireOwner))
+	mux.HandleFunc("POST /v1/actions/{id}/cancel", chain(api.CancelAction, cors, requireOwner))
 
 	// 4. Dashboard / mobile app endpoints (authenticated users)
 	mux.HandleFunc("GET /v1/install.sh", chain(api.GetInstallScript, cors, requireOwner))
@@ -83,6 +88,31 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("POST /v1/chat/messages", chain(api.PostChatMessage, cors, maxBody, chatLimiter.Limit, requireAnyUser))
 	mux.HandleFunc("POST /v1/chat/health-brief", chain(api.PostChatHealthBrief, cors, maxBody, chatLimiter.Limit, requireAnyUser))
 	mux.HandleFunc("POST /v1/chat/proposals/{id}/materialize", chain(api.MaterializeChatProposal, cors, maxBody, requireOwner))
+
+	// 8. Production SPA serving from the same origin when OZY_WEB_DIR is configured.
+	if api.Cfg != nil && api.Cfg.WebDir != "" {
+		if info, err := os.Stat(api.Cfg.WebDir); err == nil && info.IsDir() {
+			mux.HandleFunc("GET /", serveSPA(api.Cfg.WebDir))
+		}
+	}
+}
+
+func serveSPA(webDir string) http.HandlerFunc {
+	fs := http.FileServer(http.Dir(webDir))
+	indexPath := filepath.Join(webDir, "index.html")
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/v1/") {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		clean := filepath.Clean("/" + r.URL.Path)
+		target := filepath.Join(webDir, filepath.FromSlash(clean))
+		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			fs.ServeHTTP(w, r)
+			return
+		}
+		http.ServeFile(w, r, indexPath)
+	}
 }
 
 func chain(h http.HandlerFunc, mws ...func(http.HandlerFunc) http.HandlerFunc) http.HandlerFunc {

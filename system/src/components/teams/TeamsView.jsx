@@ -77,7 +77,7 @@ export function TeamsView() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {teamList.map((team) => {
             const teamIncs = incList.filter((i) => i.assigned_team === team.name)
-            const active = teamIncs.filter((i) => i.status !== 'resolved' && i.status !== 'annulled').length
+            const active = teamIncs.filter((i) => i.status !== 'resolved' && i.status !== 'annulled' && i.status !== 'rejected').length
             const resolved = teamIncs.filter((i) => i.status === 'resolved').length
             return (
               <div key={team.id} className="tonal-card p-5 rounded-2xl space-y-4">

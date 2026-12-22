@@ -32,6 +32,7 @@ var (
 	ErrTOTPRequired     = errors.New("valid TOTP code required")
 	ErrReplayNonce      = errors.New("nonce already used")
 	ErrDeviceRevoked    = errors.New("device is revoked or not found")
+	ErrIncidentClosed   = errors.New("incident is already closed")
 )
 
 // Service orchestrates device enrollment, signed approvals, long-poll action dispatch, and verification.
@@ -148,6 +149,12 @@ func (s *Service) SubmitApproval(ctx context.Context, userID string, signed enve
 	inc, found, err := s.store.GetIncident(ctx, env.IncidentID)
 	if err != nil || !found {
 		return db.ActionRecord{}, ErrIncidentNotFound
+	}
+	if env.NodeID != inc.NodeID {
+		return db.ActionRecord{}, envelope.ErrWrongNode
+	}
+	if inc.Status == "resolved" || inc.Status == "annulled" || inc.Status == "rejected" {
+		return db.ActionRecord{}, ErrIncidentClosed
 	}
 	if inc.AttemptCount >= MaxAttemptsPerIncident {
 		return db.ActionRecord{}, ErrMaxAttempts
@@ -319,6 +326,7 @@ func (s *Service) RecordActionResult(ctx context.Context, nodeID, actionID strin
 			if dErr == nil {
 				inc.Diagnosis = diag.Cause
 				inc.Remediation = diag.Evidence
+				inc.Plan = diag.Plan
 				inc.ProposedAction = diag.ActionID
 				inc.ProposedParams = diag.Params
 				inc.ManualOnly = diag.ManualOnly

@@ -54,6 +54,17 @@ func TestExecutorDryRunAndEnforce(t *testing.T) {
 		t.Fatalf("unexpected dry_run result: %+v err=%v", res, err)
 	}
 
+	envStop := envelope.ApprovalEnvelope{
+		V: 1, ApprovalID: "apr_stop", IncidentID: "inc_1", NodeID: "vm100",
+		ActionID: "docker.stop", Params: map[string]string{"container": "supabase-auth-1"},
+		Nonce: "n-stop", IssuedAt: now, ExpiresAt: now.Add(10 * time.Minute), DeviceID: "dev_pixel",
+	}
+	signedStop, _ := envelope.Sign(envStop, priv)
+	resStop, err := ex.Execute(context.Background(), signedStop)
+	if err != nil || !resStop.DryRun || !strings.Contains(resStop.Output, "docker stop --time 30 supabase-auth-1") {
+		t.Fatalf("unexpected docker.stop dry_run result: %+v err=%v", resStop, err)
+	}
+
 	// Enforce self-impacting systemd.restart docker -> wrapped in systemd-run
 	exEnforce, priv2 := setupExecEnv(t, "enforce")
 	var ran [][]string

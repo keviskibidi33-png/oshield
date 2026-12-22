@@ -62,10 +62,24 @@ func (s *Store) DeleteChatSession(ctx context.Context, sessionID, userID string)
 	return nil
 }
 
+type chatMessageMeta struct {
+	SnapshotMeta     map[string]string         `json:"snapshot_meta,omitempty"`
+	IncidentFeedback []db.ChatIncidentFeedback `json:"incident_feedback,omitempty"`
+	Provider         string                    `json:"provider,omitempty"`
+	Fallback         bool                      `json:"fallback,omitempty"`
+	FallbackReason   string                    `json:"fallback_reason,omitempty"`
+}
+
 // AppendChatMessage persists a message and updates the session timestamp.
 func (s *Store) AppendChatMessage(ctx context.Context, msg db.ChatMessage) error {
 	tipsJSON, _ := json.Marshal(msg.PreventiveTips)
-	metaJSON, _ := json.Marshal(msg.SnapshotMeta)
+	metaJSON, _ := json.Marshal(chatMessageMeta{
+		SnapshotMeta:     msg.SnapshotMeta,
+		IncidentFeedback: msg.IncidentFeedback,
+		Provider:         msg.Provider,
+		Fallback:         msg.Fallback,
+		FallbackReason:   msg.FallbackReason,
+	})
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO chat_messages (id, session_id, role, content, health_status, preventive_tips, model, snapshot_meta)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
@@ -96,7 +110,14 @@ func (s *Store) ListChatMessages(ctx context.Context, sessionID string) ([]db.Ch
 			return nil, err
 		}
 		_ = json.Unmarshal(tipsJSON, &m.PreventiveTips)
-		_ = json.Unmarshal(metaJSON, &m.SnapshotMeta)
+		var meta chatMessageMeta
+		if err := json.Unmarshal(metaJSON, &meta); err == nil {
+			m.SnapshotMeta = meta.SnapshotMeta
+			m.IncidentFeedback = meta.IncidentFeedback
+			m.Provider = meta.Provider
+			m.Fallback = meta.Fallback
+			m.FallbackReason = meta.FallbackReason
+		}
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {

@@ -44,29 +44,14 @@ func (s *Store) GetIncident(ctx context.Context, id string) (db.Incident, bool, 
 		return inc, false, err
 	}
 	_ = json.Unmarshal(remJSON, &inc.Remediation)
-	if len(diagObjJSON) > 0 {
-		var meta struct {
-			ActionID   *string           `json:"action_id"`
-			Params     map[string]string `json:"params"`
-			ManualOnly bool              `json:"manual_only"`
-		}
-		if json.Unmarshal(diagObjJSON, &meta) == nil {
-			inc.ProposedAction = meta.ActionID
-			inc.ProposedParams = meta.Params
-			inc.ManualOnly = meta.ManualOnly
-		}
-	}
+	applyIncidentDiagnosisMeta(&inc, diagObjJSON)
 	return inc, true, nil
 }
 
 // UpdateIncidentDiagnosis updates diagnosis details, proposed action, status, and attempt count.
 func (s *Store) UpdateIncidentDiagnosis(ctx context.Context, inc db.Incident) error {
 	remJSON, _ := json.Marshal(inc.Remediation)
-	diagObjJSON, _ := json.Marshal(map[string]interface{}{
-		"action_id":   inc.ProposedAction,
-		"params":      inc.ProposedParams,
-		"manual_only": inc.ManualOnly,
-	})
+	diagObjJSON := encodeIncidentDiagnosisMeta(inc)
 	_, err := s.pool.Exec(ctx, `
 		UPDATE incidents
 		SET diagnosis = $2, remediation = $3, diagnosis_obj = $4, status = $5, attempt_count = $6, updated_at = NOW()
@@ -118,9 +103,18 @@ func (s *Store) GetDevice(ctx context.Context, deviceID string) (db.DeviceRecord
 	return d, err == nil, err
 }
 
-// ListDevices returns all registered devices.
-func (s *Store) ListDevices(ctx context.Context) ([]db.DeviceRecord, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, user_id, name, public_key_pem, fingerprint, created_at, revoked_at FROM devices ORDER BY created_at DESC`)
+// ListDevices returns devices owned by userID enriched with signature usage.
+func (s *Store) ListDevices(ctx context.Context, userID string) ([]db.DeviceRecord, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT d.id, d.user_id, d.name, d.public_key_pem, d.fingerprint, d.created_at, d.revoked_at,
+		       COUNT(a.id) FILTER (WHERE a.decision = 'approved') AS approval_count,
+		       MAX(a.created_at) AS last_used_at
+		FROM devices d
+		LEFT JOIN approvals a ON a.device_id = d.id
+		WHERE d.user_id = $1
+		GROUP BY d.id
+		ORDER BY d.created_at DESC
+	`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,9 +122,11 @@ func (s *Store) ListDevices(ctx context.Context) ([]db.DeviceRecord, error) {
 	var out []db.DeviceRecord
 	for rows.Next() {
 		var d db.DeviceRecord
-		if err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.PublicKeyPEM, &d.Fingerprint, &d.CreatedAt, &d.RevokedAt); err != nil {
+		var approvalCount int64
+		if err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.PublicKeyPEM, &d.Fingerprint, &d.CreatedAt, &d.RevokedAt, &approvalCount, &d.LastUsedAt); err != nil {
 			return nil, err
 		}
+		d.ApprovalCount = int(approvalCount)
 		out = append(out, d)
 	}
 	return out, rows.Err()
@@ -200,6 +196,47 @@ func (s *Store) GetAction(ctx context.Context, id string) (db.ActionRecord, bool
 	}
 	_ = json.Unmarshal(paramsJSON, &a.Params)
 	return a, true, nil
+}
+
+// ListActions returns recent remediation actions ordered newest first.
+func (s *Store) ListActions(ctx context.Context, limit int) ([]db.ActionRecord, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, incident_id, node_id, action_id, params, risk, self_impacting, status, exit_code, output, created_at, expires_at, completed_at
+		FROM actions
+		ORDER BY created_at DESC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []db.ActionRecord
+	for rows.Next() {
+		var a db.ActionRecord
+		var paramsJSON []byte
+		if err := rows.Scan(&a.ID, &a.IncidentID, &a.NodeID, &a.ActionID, &paramsJSON, &a.Risk, &a.SelfImpacting, &a.Status, &a.ExitCode, &a.Output, &a.CreatedAt, &a.ExpiresAt, &a.CompletedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(paramsJSON, &a.Params)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// CancelAction cancels an action that has not been claimed by the agent yet.
+func (s *Store) CancelAction(ctx context.Context, id string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE actions
+		SET status = 'cancelled', completed_at = NOW()
+		WHERE id = $1 AND status = 'approved'
+	`, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 // ListPendingActionsForNode returns non-expired approved actions awaiting execution.

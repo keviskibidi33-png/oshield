@@ -8,6 +8,7 @@ vi.mock('../../lib/api', () => ({
   api: {
     get: vi.fn(),
     post: vi.fn(),
+    put: vi.fn(),
     patch: vi.fn(),
   },
 }))
@@ -60,6 +61,63 @@ describe('IncidentView', () => {
     fireEvent.click(screen.getByText('incident.rediagnose'))
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith('/incidents/inc-1/rediagnose', {}, 30000)
+    })
+  })
+
+  it('asks AI for a plan when applying an incident without one', async () => {
+    api.post.mockResolvedValue({
+      incident: {
+        id: 'inc-1', node_id: 'node-1', service: 'postgres', status: 'critical',
+        diagnosis: 'High lock contention', manual_only: true,
+        plan: ['Paso generado por IA'],
+      },
+    })
+    render(
+      <MemoryRouter initialEntries={['/incidents/inc-1']}>
+        <Routes>
+          <Route path="/incidents/:id" element={<IncidentView />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    fireEvent.click(await screen.findByText('incident.applyPlan'))
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/incidents/inc-1/rediagnose', {}, 30000)
+    })
+    expect(await screen.findByText('Paso generado por IA')).toBeInTheDocument()
+  })
+
+  it('opens the manual plan checklist and resolves only after all steps are checked', async () => {
+    api.get.mockResolvedValue([{
+      id: 'inc-1', node_id: 'node-1', service: 'postgres', status: 'critical',
+      timestamp: '2026-12-21T00:00:00Z', diagnosis: 'High lock contention',
+      log_line: 'deadlock detected', remediation: ['deadlock detected'],
+      manual_only: true, attempt_count: 0,
+      plan: ['Verificar conectividad Tailscale', 'Revisar servicio ozyagent'],
+    }])
+    api.put.mockResolvedValue({ id: 'inc-1', status: 'resolved' })
+
+    render(
+      <MemoryRouter initialEntries={['/incidents/inc-1']}>
+        <Routes>
+          <Route path="/incidents/:id" element={<IncidentView />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(await screen.findByText('Verificar conectividad Tailscale')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('incident.applyPlan'))
+    expect(await screen.findByText('incident.manualPlanModalTitle')).toBeInTheDocument()
+
+    const confirm = screen.getByRole('button', { name: 'incident.confirmManualPlan' })
+    expect(confirm).toBeDisabled()
+    const checkboxes = screen.getAllByRole('checkbox')
+    fireEvent.click(checkboxes[0])
+    fireEvent.click(checkboxes[1])
+    expect(confirm).not.toBeDisabled()
+    fireEvent.click(confirm)
+    await waitFor(() => {
+      expect(api.put).toHaveBeenCalledWith('/incidents/inc-1', { status: 'resolved' })
     })
   })
 })

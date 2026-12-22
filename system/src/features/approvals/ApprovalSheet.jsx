@@ -4,6 +4,7 @@ import { buildSignedApproval } from '../../lib/deviceKey'
 import { useI18n } from '../../contexts/I18nContext'
 
 const HIGH_RISK_ACTIONS = new Set(['systemd.restart', 'vm.start', 'vm.reboot'])
+const CLOSED_STATUSES = new Set(['resolved', 'annulled', 'rejected'])
 
 export function ApprovalSheet({ incident, onCompleted }) {
   const { t } = useI18n()
@@ -18,6 +19,31 @@ export function ApprovalSheet({ incident, onCompleted }) {
       <div className="tonal-card p-4 rounded-xl flex items-center gap-3">
         <span className="material-symbols-outlined text-on-surface-variant">fact_check</span>
         <p className="text-sm text-on-surface-variant">{t('approval.manualOnly')}</p>
+      </div>
+    )
+  }
+
+  const attemptCount = incident?.attempt_count || 0
+  const lockedByAttempts = attemptCount >= 3
+  const closed = CLOSED_STATUSES.has(incident?.status)
+  if (lockedByAttempts || closed) {
+    return (
+      <div className="tonal-card p-4 rounded-xl flex items-center gap-3">
+        <span className="material-symbols-outlined text-on-surface-variant">
+          {lockedByAttempts ? 'lock' : 'task_alt'}
+        </span>
+        <p className="text-sm text-on-surface-variant">
+          {lockedByAttempts ? t('approval.attemptLimit') : t('approval.closed')}
+        </p>
+      </div>
+    )
+  }
+
+  if (incident?.status === 'approved' || incident?.status === 'executing') {
+    return (
+      <div className="tonal-card p-4 rounded-xl flex items-center gap-3">
+        <span className="material-symbols-outlined text-primary">hourglass_top</span>
+        <p className="text-sm text-on-surface-variant">{t('approval.pendingExecution')}</p>
       </div>
     )
   }
@@ -39,14 +65,19 @@ export function ApprovalSheet({ incident, onCompleted }) {
         actionId,
         params: incident.proposed_params || {},
       })
-      await api.post('/approvals', {
+      const action = await api.post('/approvals', {
         ...signed,
         totp_code: totpCode.trim(),
       })
       setStatusMsg(t('approval.approvedSuccess'))
-      if (onCompleted) onCompleted('approved')
+      setTotpCode('')
+      if (onCompleted) onCompleted('approved', action)
     } catch (e) {
-      setError(e.message || t('common.error'))
+      if (e?.message === 'DEVICE_NOT_ENROLLED' || e?.message === 'DEVICE_KEY_MISSING') {
+        setError(t('approval.deviceNotEnrolled'))
+      } else {
+        setError(e.message || t('common.error'))
+      }
     } finally {
       setBusy(false)
     }

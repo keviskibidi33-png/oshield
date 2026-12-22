@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -109,6 +110,10 @@ func (api *ServerAPI) UpdateAISettings(w http.ResponseWriter, r *http.Request) {
 			apiKeyEnc = enc
 			apiKeyMasked = auth.MaskAPIKey(apiKey)
 		}
+		if err := validateProviderPair(normURL, apiKey); err != nil {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	claims, _ := auth.UserFromContext(r.Context())
@@ -134,6 +139,10 @@ func (api *ServerAPI) UpdateAISettings(w http.ResponseWriter, r *http.Request) {
 	if dd, ok := api.Diagnoser.(*engine.DynamicDiagnoser); ok {
 		dd.Reload(rec.Provider, rec.BaseURL, apiKey, rec.Model)
 	}
+	active := rec.Provider == "openai_compat" && apiKey != ""
+	if dd, ok := api.Diagnoser.(*engine.DynamicDiagnoser); ok {
+		active = dd.Status().Active
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
@@ -144,6 +153,7 @@ func (api *ServerAPI) UpdateAISettings(w http.ResponseWriter, r *http.Request) {
 		"model":          rec.Model,
 		"updated_by":     rec.UpdatedBy,
 		"updated_at":     rec.UpdatedAt,
+		"active":         active,
 	})
 }
 
@@ -168,10 +178,20 @@ func (api *ServerAPI) TestAISettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	normURL, err := engine.ValidateAndNormalizeBaseURL(body.BaseURL)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := validateProviderPair(normURL, apiKey); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 
-	models, usedModel, latencyMs, err := engine.TestOpenAICompatConnection(ctx, body.BaseURL, apiKey, body.Model)
+	models, usedModel, latencyMs, err := engine.TestOpenAICompatConnection(ctx, normURL, apiKey, body.Model)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"ok":         false,
@@ -237,9 +257,44 @@ func (api *ServerAPI) RediagnoseIncident(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	target.Diagnosis = diag.Cause
+	target.Remediation = diag.Evidence
+	target.Plan = diag.Plan
+	target.ProposedAction = diag.ActionID
+	target.ProposedParams = diag.Params
+	target.ManualOnly = diag.ManualOnly
+	if err := api.Store.UpdateIncidentDiagnosis(r.Context(), *target); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to persist rediagnosis")
+		return
+	}
+	_ = api.Store.AppendAudit(r.Context(), db.AuditEntry{
+		ActorType:  "user",
+		ActorID:    claimsIDOrEmpty(r),
+		Event:      "incident.rediagnosed",
+		TargetType: "incident",
+		TargetID:   target.ID,
+	})
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"incident_id":   target.ID,
-		"diagnosis":     diag.Cause,
+		"diagnosis":     target.Diagnosis,
 		"diagnosis_obj": diag,
+		"incident":      target,
 	})
+}
+
+func claimsIDOrEmpty(r *http.Request) string {
+	if claims, ok := auth.UserFromContext(r.Context()); ok && claims != nil {
+		return claims.UserID
+	}
+	return ""
+}
+
+func validateProviderPair(baseURL, apiKey string) error {
+	lowerURL := strings.ToLower(strings.TrimSpace(baseURL))
+	key := strings.TrimSpace(apiKey)
+	if strings.Contains(lowerURL, "api.openai.com") && strings.HasPrefix(key, "oc_") {
+		return fmt.Errorf("la API key parece ser de OpenCode; selecciona OpenCode Go u OpenCode Console como URL base")
+	}
+	return nil
 }

@@ -31,6 +31,7 @@ func TestValidateActions(t *testing.T) {
 	}{
 		{"valid docker restart", "docker.restart", map[string]string{"container": "supabase-auth-abc123"}, nil},
 		{"valid docker start", "docker.start", map[string]string{"container": "coolify-proxy"}, nil},
+		{"valid docker stop", "docker.stop", map[string]string{"container": "coolify-proxy"}, nil},
 		{"valid image prune", "docker.image_prune", map[string]string{}, nil},
 		{"valid journal vacuum", "logs.journal_vacuum", map[string]string{"size": "500M"}, nil},
 		{"valid systemd restart", "systemd.restart", map[string]string{"unit": "docker"}, nil},
@@ -77,6 +78,9 @@ func TestRiskAndSelfImpacting(t *testing.T) {
 	if !IsSelfImpacting("docker.restart", map[string]string{"container": "ozyshield-server-1"}, al) {
 		t.Fatal("restarting ozyshield container must be self-impacting")
 	}
+	if !IsSelfImpacting("docker.stop", map[string]string{"container": "ozyshield-server-1"}, al) {
+		t.Fatal("stopping ozyshield container must be self-impacting")
+	}
 	if !IsSelfImpacting("vm.reboot", map[string]string{"vmid": "100"}, al) {
 		t.Fatal("vm.reboot must be self-impacting")
 	}
@@ -86,8 +90,8 @@ func TestRiskAndSelfImpacting(t *testing.T) {
 	if _, ok := GetSpec("docker.restart"); !ok {
 		t.Fatal("expected GetSpec(docker.restart) to exist")
 	}
-	if len(AllSpecs()) < 8 {
-		t.Fatalf("expected at least 8 specs, got %d", len(AllSpecs()))
+	if len(AllSpecs()) < 9 {
+		t.Fatalf("expected at least 9 specs, got %d", len(AllSpecs()))
 	}
 }
 

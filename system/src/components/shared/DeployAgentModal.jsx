@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { Modal } from './Modal'
 import { useI18n } from '../../contexts/I18nContext'
 import { getApiBase } from '../../lib/api'
+import { copyToClipboard } from '../../lib/clipboard'
 
 export function DeployAgentModal({ open, onClose }) {
   const { t } = useI18n()
   const [copied, setCopied] = useState(false)
+  const [copyError, setCopyError] = useState('')
   const [mode, setMode] = useState('docker')
 
   const serverOrigin = getApiBase().startsWith('http')
@@ -14,8 +16,13 @@ export function DeployAgentModal({ open, onClose }) {
 
   const command = `OZY_CLIENT_TOKEN="<NODE_TOKEN>" OZY_SERVER_URL="${serverOrigin}" sudo -E bash install.sh --mode ${mode}`
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(command)
+  const handleCopy = async () => {
+    setCopyError('')
+    const ok = await copyToClipboard(command)
+    if (!ok) {
+      setCopyError(t('common.copyError'))
+      return
+    }
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -44,6 +51,7 @@ export function DeployAgentModal({ open, onClose }) {
           {command}
         </div>
 
+        {copyError && <p className="text-xs text-error">{copyError}</p>}
         <div className="flex justify-end gap-2">
           <button
             type="button"

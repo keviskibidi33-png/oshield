@@ -16,6 +16,12 @@ export function setRegisteredDeviceId(id) {
   if (id) localStorage.setItem('ozyshield_device_id', id)
 }
 
+export function clearRegisteredDevice() {
+  localStorage.removeItem('ozyshield_device_id')
+  localStorage.removeItem('ozyshield_web_pub_pem')
+  localStorage.removeItem('ozyshield_web_priv_b64')
+}
+
 export async function ensureDeviceKeyPair() {
   if (Capacitor.isNativePlatform()) {
     const res = await OzyDeviceKey.ensureKeyPair()
@@ -42,7 +48,7 @@ export async function signPayloadWithBiometrics(payloadStr) {
     return { payload_b64: res.payloadB64, sig_b64: res.sigB64 }
   }
   const privB64 = localStorage.getItem('ozyshield_web_priv_b64')
-  if (!privB64) throw new Error('Device key not enrolled on this browser')
+  if (!privB64) throw new Error('DEVICE_KEY_MISSING')
   const privBytes = Uint8Array.from(atob(privB64), (c) => c.charCodeAt(0))
   const privKey = await crypto.subtle.importKey('pkcs8', privBytes, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
   const rawBytes = new TextEncoder().encode(payloadStr)
@@ -56,7 +62,7 @@ export async function signPayloadWithBiometrics(payloadStr) {
 
 export async function buildSignedApproval({ incidentId, nodeId, actionId, params, deviceId }) {
   const devId = deviceId || getRegisteredDeviceId()
-  if (!devId) throw new Error('Este dispositivo no está registrado para firmar aprobaciones')
+  if (!devId) throw new Error('DEVICE_NOT_ENROLLED')
 
   const now = new Date()
   const expires = new Date(now.getTime() + 15 * 60 * 1000)

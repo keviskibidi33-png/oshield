@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
 // DefaultInterval is the periodic heartbeat cadence.
@@ -77,10 +79,16 @@ func (s *Sender) Run(ctx context.Context, interval time.Duration) {
 // SendOnce sends a single heartbeat request.
 func (s *Sender) SendOnce(ctx context.Context) error {
 	hash := ""
+	var allowlistJSON json.RawMessage
 	if s.allowlistPath != "" {
 		if raw, err := os.ReadFile(s.allowlistPath); err == nil {
 			sum := sha256.Sum256(raw)
 			hash = hex.EncodeToString(sum[:])
+			if parsed, parseErr := catalog.ParseAllowlist(raw); parseErr == nil {
+				if encoded, encErr := json.Marshal(parsed); encErr == nil {
+					allowlistJSON = encoded
+				}
+			}
 		}
 	}
 
@@ -90,6 +98,7 @@ func (s *Sender) SendOnce(ctx context.Context) error {
 		UptimeSeconds: int64(time.Since(s.startedAt).Seconds()),
 		Mode:          s.mode,
 		AllowlistHash: hash,
+		Allowlist:     allowlistJSON,
 	}
 	body, err := json.Marshal(p)
 	if err != nil {

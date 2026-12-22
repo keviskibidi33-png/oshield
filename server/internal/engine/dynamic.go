@@ -80,6 +80,17 @@ func (d *DynamicDiagnoser) Reload(provider, baseURL, apiKey, model string) {
 	d.inner = NewOpenAICompatDiagnoser(d.baseURL, apiKey, d.model)
 }
 
+// Chat delegates to the currently active Assistant implementation, falling back to heuristics.
+func (d *DynamicDiagnoser) Chat(ctx context.Context, req ChatRequest) (ChatReply, error) {
+	d.mu.RLock()
+	inner := d.inner
+	d.mu.RUnlock()
+	if a, ok := inner.(Assistant); ok && a != nil {
+		return a.Chat(ctx, req)
+	}
+	return HeuristicAssistant{}.Chat(ctx, req)
+}
+
 // Status returns a snapshot of the active AI engine configuration.
 func (d *DynamicDiagnoser) Status() DynamicStatus {
 	d.mu.RLock()

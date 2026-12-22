@@ -110,3 +110,20 @@ func TestApprovalFlowReplayAndTOTP(t *testing.T) {
 		t.Fatalf("RecordActionResult failed: %v", err)
 	}
 }
+
+func TestSubmitApprovalRejectsRevokedDevice(t *testing.T) {
+	svc, store, devID, priv, _ := setupTestEnv(t)
+	if err := store.RevokeDevice(context.Background(), devID); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	env := envelope.ApprovalEnvelope{
+		V: 1, ApprovalID: "apr_revoked", IncidentID: "inc_1", NodeID: "vm100",
+		ActionID: "docker.restart", Params: map[string]string{"container": "supabase-auth-1"},
+		Nonce: "nonce-revoked", IssuedAt: now, ExpiresAt: now.Add(15 * time.Minute), DeviceID: devID,
+	}
+	signed, _ := envelope.Sign(env, priv)
+	if _, err := svc.SubmitApproval(context.Background(), "owner-001", signed, ""); !errors.Is(err, ErrDeviceRevoked) {
+		t.Fatalf("expected ErrDeviceRevoked, got %v", err)
+	}
+}

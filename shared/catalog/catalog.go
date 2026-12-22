@@ -58,6 +58,12 @@ var registry = map[string]ActionSpec{
 		Risk:        RiskMedium,
 		Description: "Start a stopped whitelisted Docker container",
 	},
+	"docker.stop": {
+		ID:          "docker.stop",
+		NodeTypes:   []string{"docker"},
+		Risk:        RiskMedium,
+		Description: "Stop a whitelisted Docker container gracefully (30s timeout)",
+	},
 	"docker.image_prune": {
 		ID:          "docker.image_prune",
 		NodeTypes:   []string{"docker"},
@@ -128,7 +134,7 @@ func IsSelfImpacting(actionID string, params map[string]string, allowlist NodeAl
 	case "systemd.restart":
 		unit := params["unit"]
 		return unit == "docker" || unit == "tailscaled"
-	case "docker.restart":
+	case "docker.restart", "docker.stop":
 		container := params["container"]
 		return matchesAnyPattern(container, allowlist.SelfImpactingContainers)
 	default:
@@ -143,7 +149,7 @@ func Validate(actionID string, params map[string]string, allowlist NodeAllowlist
 	}
 
 	switch actionID {
-	case "docker.restart", "docker.start", "logs.docker_truncate":
+	case "docker.restart", "docker.start", "docker.stop", "logs.docker_truncate":
 		container := strings.TrimSpace(params["container"])
 		if !safeIdentifierRe.MatchString(container) || len(params) != 1 {
 			return fmt.Errorf("%w: container", ErrInvalidParam)

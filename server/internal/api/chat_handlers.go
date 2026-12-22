@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -152,11 +154,12 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 
 	snap := engine.BuildInfrastructureSnapshot(r.Context(), api.Store, p.NodeID)
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
-		Message:  p.Message,
-		Lang:     p.Lang,
-		Model:    p.Model,
-		History:  history,
-		Snapshot: snap,
+		Message:   p.Message,
+		Lang:      p.Lang,
+		Model:     p.Model,
+		SessionID: sessionID,
+		History:   history,
+		Snapshot:  snap,
 	})
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "assistant unavailable")
@@ -166,41 +169,36 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 	asstTok, _ := auth.RandomToken(8)
 	asstMsgID := "msg_" + asstTok
 
-	var proposals []db.ChatProposal
-	for _, pa := range reply.ProposedActions {
-		ptok, _ := auth.RandomToken(6)
-		proposals = append(proposals, db.ChatProposal{
-			ID:            "prop_" + ptok,
-			MessageID:     asstMsgID,
-			NodeID:        pa.NodeID,
-			IncidentID:    pa.IncidentID,
-			ActionID:      pa.ActionID,
-			Params:        pa.Params,
-			Risk:          pa.Risk,
-			SelfImpacting: pa.SelfImpacting,
-			Rationale:     pa.Rationale,
-			Status:        "proposed",
-			CreatedAt:     time.Now().UTC(),
-		})
+	proposals, err := api.buildChatProposals(r.Context(), asstMsgID, reply.ProposedActions)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to prepare proposals")
+		return
 	}
 
 	asstMsg := db.ChatMessage{
-		ID:             asstMsgID,
-		SessionID:      sessionID,
-		Role:           "assistant",
-		Content:        reply.Reply,
-		HealthStatus:   reply.HealthStatus,
-		PreventiveTips: reply.PreventiveTips,
-		Model:          reply.Model,
-		Proposals:      proposals,
-		CreatedAt:      time.Now().UTC(),
+		ID:               asstMsgID,
+		SessionID:        sessionID,
+		Role:             "assistant",
+		Content:          reply.Reply,
+		HealthStatus:     reply.HealthStatus,
+		PreventiveTips:   reply.PreventiveTips,
+		Model:            reply.Model,
+		Provider:         reply.Provider,
+		Fallback:         reply.Fallback,
+		FallbackReason:   reply.FallbackReason,
+		IncidentFeedback: toDBChatFeedback(reply.IncidentFeedback),
+		Proposals:        proposals,
+		CreatedAt:        time.Now().UTC(),
 	}
 	if err := api.Store.AppendChatMessage(r.Context(), asstMsg); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "failed to store assistant message")
 		return
 	}
 	if len(proposals) > 0 {
-		_ = api.Store.SaveChatProposals(r.Context(), proposals)
+		if err := api.Store.SaveChatProposals(r.Context(), proposals); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "failed to store proposals")
+			return
+		}
 	}
 
 	_ = api.Store.AppendAudit(r.Context(), db.AuditEntry{
@@ -209,7 +207,11 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 		Event:      "chat.query",
 		TargetType: "chat_session",
 		TargetID:   sessionID,
-		Details:    map[string]string{"health_status": reply.HealthStatus},
+		Details: map[string]string{
+			"health_status": reply.HealthStatus,
+			"provider":      reply.Provider,
+			"fallback":      fmt.Sprintf("%v", reply.Fallback),
+		},
 	})
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -218,7 +220,8 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// PostChatHealthBrief returns an immediate proactive infrastructure health briefing.
+// PostChatHealthBrief returns an immediate proactive infrastructure health briefing
+// and persists it as a chat turn so proposed actions can be materialized through HITL.
 func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.UserFromContext(r.Context())
 	if !ok {
@@ -226,9 +229,10 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var p struct {
-		NodeID string `json:"node_id"`
-		Lang   string `json:"lang"`
-		Model  string `json:"model"`
+		SessionID string `json:"session_id"`
+		NodeID    string `json:"node_id"`
+		Lang      string `json:"lang"`
+		Model     string `json:"model"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&p)
 	if p.Lang != "en" {
@@ -239,16 +243,95 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 	if p.Lang == "en" {
 		prompt = "Give me a complete proactive health brief: is everything healthy across my nodes and services, or is there anything to prevent or fix?"
 	}
+
+	sessionID := p.SessionID
+	if sessionID == "" {
+		tok, _ := auth.RandomToken(8)
+		sessionID = "chat_" + tok
+		title := prompt
+		if len(title) > 48 {
+			title = title[:48]
+		}
+		if err := api.Store.CreateChatSession(r.Context(), db.ChatSession{
+			ID:     sessionID,
+			UserID: claims.UserID,
+			Title:  title,
+		}); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "failed to create session")
+			return
+		}
+	} else {
+		sess, found, err := api.Store.GetChatSession(r.Context(), sessionID)
+		if err != nil || !found || sess.UserID != claims.UserID {
+			writeAPIError(w, http.StatusNotFound, "chat session not found")
+			return
+		}
+	}
+
+	priorMsgs, _ := api.Store.ListChatMessages(r.Context(), sessionID)
+	var history []engine.ChatHistoryTurn
+	for _, m := range priorMsgs {
+		history = append(history, engine.ChatHistoryTurn{Role: m.Role, Content: m.Content})
+	}
+
+	userTok, _ := auth.RandomToken(8)
+	userMsgID := "msg_" + userTok
+	if err := api.Store.AppendChatMessage(r.Context(), db.ChatMessage{
+		ID:        userMsgID,
+		SessionID: sessionID,
+		Role:      "user",
+		Content:   prompt,
+		CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to store user message")
+		return
+	}
+
 	snap := engine.BuildInfrastructureSnapshot(r.Context(), api.Store, p.NodeID)
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
-		Message:  prompt,
-		Lang:     p.Lang,
-		Model:    p.Model,
-		Snapshot: snap,
+		Message:   prompt,
+		Lang:      p.Lang,
+		Model:     p.Model,
+		SessionID: sessionID,
+		History:   history,
+		Snapshot:  snap,
 	})
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "assistant unavailable")
 		return
+	}
+
+	asstTok, _ := auth.RandomToken(8)
+	asstMsgID := "msg_" + asstTok
+	proposals, err := api.buildChatProposals(r.Context(), asstMsgID, reply.ProposedActions)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to prepare proposals")
+		return
+	}
+	asstMsg := db.ChatMessage{
+		ID:               asstMsgID,
+		SessionID:        sessionID,
+		Role:             "assistant",
+		Content:          reply.Reply,
+		HealthStatus:     reply.HealthStatus,
+		PreventiveTips:   reply.PreventiveTips,
+		Model:            reply.Model,
+		Provider:         reply.Provider,
+		Fallback:         reply.Fallback,
+		FallbackReason:   reply.FallbackReason,
+		IncidentFeedback: toDBChatFeedback(reply.IncidentFeedback),
+		Proposals:        proposals,
+		CreatedAt:        time.Now().UTC(),
+	}
+	if err := api.Store.AppendChatMessage(r.Context(), asstMsg); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to store assistant message")
+		return
+	}
+	if len(proposals) > 0 {
+		if err := api.Store.SaveChatProposals(r.Context(), proposals); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "failed to store proposals")
+			return
+		}
 	}
 
 	_ = api.Store.AppendAudit(r.Context(), db.AuditEntry{
@@ -257,10 +340,94 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 		Event:      "chat.health_brief",
 		TargetType: "cluster",
 		TargetID:   p.NodeID,
-		Details:    map[string]string{"health_status": reply.HealthStatus},
+		Details: map[string]string{
+			"health_status": reply.HealthStatus,
+			"provider":      reply.Provider,
+			"fallback":      fmt.Sprintf("%v", reply.Fallback),
+		},
 	})
 
-	writeJSON(w, http.StatusOK, reply)
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"session_id":        sessionID,
+		"message":           asstMsg,
+		"reply":             reply.Reply,
+		"health_status":     reply.HealthStatus,
+		"incident_feedback": reply.IncidentFeedback,
+		"preventive_tips":   reply.PreventiveTips,
+		"proposed_actions":  reply.ProposedActions,
+		"model":             reply.Model,
+		"provider":          reply.Provider,
+		"fallback":          reply.Fallback,
+		"fallback_reason":   reply.FallbackReason,
+	})
+}
+
+func toDBChatFeedback(items []engine.IncidentFeedback) []db.ChatIncidentFeedback {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]db.ChatIncidentFeedback, 0, len(items))
+	for _, item := range items {
+		out = append(out, db.ChatIncidentFeedback{
+			IncidentID:     item.IncidentID,
+			NodeID:         item.NodeID,
+			Service:        item.Service,
+			Status:         item.Status,
+			Diagnosis:      item.Diagnosis,
+			Evidence:       item.Evidence,
+			Plan:           item.Plan,
+			ProposedAction: item.ProposedAction,
+			Risk:           item.Risk,
+			Params:         item.Params,
+		})
+	}
+	return out
+}
+
+func (api *ServerAPI) buildChatProposals(ctx context.Context, messageID string, actions []engine.ChatProposedAction) ([]db.ChatProposal, error) {
+	proposals := make([]db.ChatProposal, 0, len(actions))
+	for _, pa := range actions {
+		incidentID := pa.IncidentID
+		if incidentID != "" {
+			if inc, found, err := api.Store.GetIncident(ctx, incidentID); err != nil {
+				return nil, err
+			} else if !found || db.IsIncidentClosed(inc.Status) {
+				incidentID = ""
+			}
+		}
+		ptok, _ := auth.RandomToken(6)
+		proposals = append(proposals, db.ChatProposal{
+			ID:            "prop_" + ptok,
+			MessageID:     messageID,
+			NodeID:        pa.NodeID,
+			IncidentID:    incidentID,
+			ActionID:      pa.ActionID,
+			Params:        pa.Params,
+			Risk:          pa.Risk,
+			SelfImpacting: pa.SelfImpacting,
+			Rationale:     pa.Rationale,
+			Status:        "proposed",
+			CreatedAt:     time.Now().UTC(),
+		})
+	}
+	return proposals, nil
+}
+
+func materializedPlan(prop db.ChatProposal) []string {
+	plan := []string{}
+	if strings.TrimSpace(prop.Rationale) != "" {
+		plan = append(plan, strings.TrimSpace(prop.Rationale))
+	}
+	if spec, ok := catalog.GetSpec(prop.ActionID); ok && strings.TrimSpace(spec.Description) != "" {
+		plan = append(plan, spec.Description)
+	}
+	if catalog.RequiresTOTP(prop.ActionID) {
+		plan = append(plan, "Firmar la aprobación HITL con biometría y TOTP de 6 dígitos.")
+	} else {
+		plan = append(plan, "Firmar la aprobación HITL con biometría.")
+	}
+	plan = append(plan, "Verificar la salud del servicio tras la ejecución del agente.")
+	return plan
 }
 
 // MaterializeChatProposal converts a catalog-validated chat proposal into an awaiting_approval Incident (owner only).
@@ -277,9 +444,17 @@ func (api *ServerAPI) MaterializeChatProposal(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// If already linked to an active incident, return it directly
+	// If already linked to an active incident, return it directly.
+	// A closed incident must never be reopened through an old chat proposal.
 	if prop.IncidentID != "" {
 		if existing, ok, _ := api.Store.GetIncident(r.Context(), prop.IncidentID); ok {
+			if db.IsIncidentClosed(existing.Status) {
+				writeJSON(w, http.StatusConflict, map[string]string{
+					"error": "la propuesta pertenece a un incidente cerrado; solicita un nuevo diagnóstico",
+					"code":  "incident_closed",
+				})
+				return
+			}
 			writeJSON(w, http.StatusOK, existing)
 			return
 		}
@@ -309,6 +484,7 @@ func (api *ServerAPI) MaterializeChatProposal(w http.ResponseWriter, r *http.Req
 		Service:        "assistant",
 		Diagnosis:      prop.Rationale,
 		Remediation:    []string{prop.Rationale},
+		Plan:           materializedPlan(prop),
 		ProposedAction: &actID,
 		ProposedParams: prop.Params,
 		ManualOnly:     false,

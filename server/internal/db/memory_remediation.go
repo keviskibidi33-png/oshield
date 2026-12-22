@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 )
 
@@ -35,6 +36,7 @@ func (ms *MemoryStore) UpdateIncidentDiagnosis(_ context.Context, inc Incident) 
 		if ms.incidents[i].ID == inc.ID {
 			ms.incidents[i].Diagnosis = inc.Diagnosis
 			ms.incidents[i].Remediation = inc.Remediation
+			ms.incidents[i].Plan = inc.Plan
 			ms.incidents[i].ProposedAction = inc.ProposedAction
 			ms.incidents[i].ProposedParams = inc.ProposedParams
 			ms.incidents[i].ManualOnly = inc.ManualOnly
@@ -87,12 +89,25 @@ func (ms *MemoryStore) GetDevice(_ context.Context, deviceID string) (DeviceReco
 	return d, ok, nil
 }
 
-// ListDevices returns all registered devices.
-func (ms *MemoryStore) ListDevices(_ context.Context) ([]DeviceRecord, error) {
+// ListDevices returns devices owned by userID enriched with signature usage.
+func (ms *MemoryStore) ListDevices(_ context.Context, userID string) ([]DeviceRecord, error) {
 	ms.mu.RLock()
 	defer ms.mu.RUnlock()
 	out := make([]DeviceRecord, 0, len(ms.devices))
 	for _, d := range ms.devices {
+		if d.UserID != userID {
+			continue
+		}
+		for _, a := range ms.approvals {
+			if a.DeviceID != d.ID || a.Decision != "approved" {
+				continue
+			}
+			d.ApprovalCount++
+			created := a.CreatedAt
+			if d.LastUsedAt == nil || created.After(*d.LastUsedAt) {
+				d.LastUsedAt = &created
+			}
+		}
 		out = append(out, d)
 	}
 	return out, nil
@@ -150,6 +165,39 @@ func (ms *MemoryStore) GetAction(_ context.Context, id string) (ActionRecord, bo
 	defer ms.mu.RUnlock()
 	a, ok := ms.actions[id]
 	return a, ok, nil
+}
+
+// ListActions returns recent actions ordered by creation time descending.
+func (ms *MemoryStore) ListActions(_ context.Context, limit int) ([]ActionRecord, error) {
+	ms.mu.RLock()
+	defer ms.mu.RUnlock()
+	out := make([]ActionRecord, 0, len(ms.actions))
+	for _, a := range ms.actions {
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// CancelAction cancels an action that has not been picked up by the agent yet.
+func (ms *MemoryStore) CancelAction(_ context.Context, id string) (bool, error) {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	a, ok := ms.actions[id]
+	if !ok {
+		return false, errors.New("action not found")
+	}
+	if a.Status != "approved" {
+		return false, nil
+	}
+	now := time.Now().UTC()
+	a.Status = "cancelled"
+	a.CompletedAt = &now
+	ms.actions[id] = a
+	return true, nil
 }
 
 // ListPendingActionsForNode returns non-expired approved actions awaiting execution by nodeID.

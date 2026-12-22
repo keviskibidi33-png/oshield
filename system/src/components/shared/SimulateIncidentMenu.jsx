@@ -34,9 +34,9 @@ export function SimulateIncidentMenu({ onSimulated, className = '' }) {
     setError('')
     try {
       const res = await api.post(
-        '/incidents/simulate',
+        '/simulate-crash',
         { scenario: scenarioId },
-        { timeout: 30000 }
+        30000
       )
       setOpen(false)
       if (onSimulated) onSimulated(res)

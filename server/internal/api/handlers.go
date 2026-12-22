@@ -16,6 +16,7 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/engine"
 	"github.com/ozyshield/ozyshield-server/internal/notify"
 	"github.com/ozyshield/ozyshield-server/internal/remediation"
+	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
 // ServerAPI encapsulates the store, auth token manager, diagnoser, assistant, remediation service, and cache.
@@ -211,7 +212,8 @@ func (api *ServerAPI) IngestTelemetry(w http.ResponseWriter, r *http.Request) {
 		LogLine:     payload.LogLine,
 		Service:     payload.Service,
 		Diagnosis:   diag.Cause,
-		Remediation: diag.Steps,
+		Remediation: []string{payload.LogLine},
+		Plan:        diag.Steps,
 		Status:      "critical",
 		Timestamp:   payload.Timestamp,
 	}
@@ -268,7 +270,7 @@ func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
 		if nodeID == "" {
 			nodeID = "vm100"
 		}
-		kind = "container_down"
+		kind = "docker_down"
 		resource = "supabase-auth"
 		service = "supabase-auth"
 		logLine = "[CRITICAL] container supabase-auth exited with code 137 (OOMKilled)."
@@ -302,9 +304,31 @@ func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
 		contextLogs = "ERROR: canceling statement due to lock timeout"
 	}
 
-	nodeAllowlist := engine.ResolveNodeAllowlist(nodeID, nil)
-	if node, ok, _ := api.Store.GetNode(r.Context(), nodeID); ok {
-		nodeAllowlist = engine.ResolveNodeAllowlist(nodeID, node.Allowlist)
+	allowlist := simulatedAllowlist(nodeID, scenario)
+	node, nodeFound, _ := api.Store.GetNode(r.Context(), nodeID)
+	if nodeFound {
+		if existing := engine.ResolveNodeAllowlist(nodeID, node.Allowlist); !isAllowlistEmpty(existing) {
+			allowlist = existing
+		}
+	} else {
+		_ = api.Store.RegisterNode(db.Node{
+			NodeID:   nodeID,
+			Name:     nodeID,
+			OS:       "linux",
+			Platform: "amd64",
+			CPUCount: 2,
+			Services: simulatedNodeServices(scenario),
+			Mode:     "dry_run",
+		})
+	}
+	// Persist a safe simulator allowlist when the node has never reported one,
+	// so subsequent approvals and re-diagnoses evaluate the same catalog rules.
+	if current, ok, _ := api.Store.GetNode(r.Context(), nodeID); ok {
+		if isAllowlistEmpty(engine.ResolveNodeAllowlist(nodeID, current.Allowlist)) {
+			if raw, err := json.Marshal(allowlist); err == nil {
+				_ = api.Store.TouchNodeHeartbeat(r.Context(), nodeID, "simulator", "dry_run", raw)
+			}
+		}
 	}
 
 	diag, err := api.Diagnoser.Diagnose(r.Context(), engine.IncidentContext{
@@ -314,7 +338,7 @@ func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
 		Service:     service,
 		LogLine:     logLine,
 		ContextLogs: contextLogs,
-		Allowlist:   nodeAllowlist,
+		Allowlist:   allowlist,
 	})
 	if err != nil {
 		diag = engine.Diagnosis{Cause: "Error ejecutando diagnóstico", ManualOnly: true}
@@ -332,6 +356,7 @@ func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
 		Service:        service,
 		Diagnosis:      diag.Cause,
 		Remediation:    diag.Evidence,
+		Plan:           diag.Plan,
 		ProposedAction: diag.ActionID,
 		ProposedParams: diag.Params,
 		ManualOnly:     diag.ManualOnly,
@@ -345,6 +370,43 @@ func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, savedIncident)
+}
+
+func simulatedAllowlist(nodeID, scenario string) catalog.NodeAllowlist {
+	al := catalog.NodeAllowlist{
+		Version:            1,
+		Mode:               "dry_run",
+		NodeID:             nodeID,
+		Containers:         []string{".*"},
+		SystemdUnits:       []string{"docker", "tailscaled", "qemu-guest-agent"},
+		JournalVacuumSizes: []string{"200M", "500M", "1G"},
+		AllowedVMIDs:       []string{"100"},
+	}
+	switch scenario {
+	case "supabase_auth_down":
+		al.Containers = []string{"^supabase-auth$"}
+	case "pve_vm_down":
+		al.AllowedVMIDs = []string{"100", "102"}
+	}
+	return al
+}
+
+func simulatedNodeServices(scenario string) map[string]string {
+	switch scenario {
+	case "supabase_auth_down":
+		return map[string]string{"docker": "active", "supabase-auth": "active"}
+	case "disk_critical":
+		return map[string]string{"docker": "active"}
+	case "pve_vm_down":
+		return map[string]string{"qemu-server": "active"}
+	default:
+		return map[string]string{"postgresql": "active"}
+	}
+}
+
+func isAllowlistEmpty(al catalog.NodeAllowlist) bool {
+	return len(al.Containers) == 0 && len(al.SystemdUnits) == 0 &&
+		len(al.JournalVacuumSizes) == 0 && len(al.AllowedVMIDs) == 0
 }
 
 // UpdateIncidentStatus updates an incident's workflow status.

@@ -50,13 +50,19 @@ export function AuthProvider({ children }) {
     clearSessionTokens()
   }, [])
 
+  const refreshUser = useCallback(async () => {
+    const fresh = await api.get('/users/me')
+    setUser(fresh)
+    return fresh
+  }, [])
+
   const isOwner = user?.role === 'owner'
   const isAdmin = isOwner
 
   const canEdit = useCallback(() => isOwner, [isOwner])
 
   return (
-    <AuthContext.Provider value={{ user, config, loading, token, login, logout, isOwner, isAdmin, canEdit }}>
+    <AuthContext.Provider value={{ user, config, loading, token, login, logout, refreshUser, isOwner, isAdmin, canEdit }}>
       {children}
     </AuthContext.Provider>
   )

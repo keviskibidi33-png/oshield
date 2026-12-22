@@ -56,6 +56,9 @@ func TestDiagnoserValidatesAndClampsAIProposal(t *testing.T) {
 	if got.ManualOnly || got.ActionID == nil || *got.ActionID != "docker.restart" {
 		t.Fatalf("expected valid docker.restart proposal, got %+v", got)
 	}
+	if len(got.Plan) == 0 {
+		t.Fatalf("expected fallback remediation plan when AI omits plan, got %+v", got)
+	}
 
 	// 2. Invented action_id -> clamped to manual_only
 	upstreamResp = `{"cause":"Need root shell","evidence":["err"],"confidence":0.9,"action_id":"shell.exec","params":{"cmd":"rm -rf /"}}`

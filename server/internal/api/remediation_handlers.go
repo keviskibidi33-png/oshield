@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -55,12 +56,23 @@ func (api *ServerAPI) CompleteDeviceEnroll(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusForbidden, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, dev)
+	writeJSON(w, http.StatusCreated, decorateDevice(dev))
 }
 
-// ListDevices returns all enrolled approval devices (owner only).
+func decorateDevice(dev db.DeviceRecord) db.DeviceRecord {
+	dev.PublicKeyAlgorithm = "ECDSA P-256"
+	dev.Capabilities = []string{"biometric_signature", "hitl_approval", "totp_high_risk", "catalog_only"}
+	return dev
+}
+
+// ListDevices returns all enrolled approval devices owned by the caller (owner only).
 func (api *ServerAPI) ListDevices(w http.ResponseWriter, r *http.Request) {
-	devs, err := api.Store.ListDevices(r.Context())
+	claims, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	devs, err := api.Store.ListDevices(r.Context(), claims.UserID)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "failed to list devices")
 		return
@@ -68,7 +80,67 @@ func (api *ServerAPI) ListDevices(w http.ResponseWriter, r *http.Request) {
 	if devs == nil {
 		devs = []db.DeviceRecord{}
 	}
+	for i := range devs {
+		devs[i] = decorateDevice(devs[i])
+	}
 	writeJSON(w, http.StatusOK, devs)
+}
+
+// RevokeDevice unlinks an enrolled approval device from the owner account (owner only).
+func (api *ServerAPI) RevokeDevice(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	deviceID := r.PathValue("id")
+	if deviceID == "" {
+		writeAPIError(w, http.StatusBadRequest, "missing device id")
+		return
+	}
+	dev, found, err := api.Store.GetDevice(r.Context(), deviceID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to load device")
+		return
+	}
+	if !found {
+		writeAPIError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	if dev.UserID != claims.UserID {
+		writeAPIError(w, http.StatusForbidden, "cannot revoke another user's device")
+		return
+	}
+	alreadyRevoked := dev.RevokedAt != nil
+	if !alreadyRevoked {
+		if err := api.Store.RevokeDevice(r.Context(), deviceID); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "failed to revoke device")
+			return
+		}
+		_ = api.Store.AppendAudit(r.Context(), db.AuditEntry{
+			ActorType:  "user",
+			ActorID:    claims.UserID,
+			Event:      "device.revoked",
+			TargetType: "device",
+			TargetID:   deviceID,
+			Details:    map[string]string{"fingerprint": dev.Fingerprint},
+		})
+	}
+	updated, found, err := api.Store.GetDevice(r.Context(), deviceID)
+	if err != nil || !found {
+		writeAPIError(w, http.StatusInternalServerError, "failed to load revoked device")
+		return
+	}
+	enriched := decorateDevice(updated)
+	if devs, err := api.Store.ListDevices(r.Context(), claims.UserID); err == nil {
+		for _, d := range devs {
+			if d.ID == deviceID {
+				enriched = decorateDevice(d)
+				break
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, enriched)
 }
 
 // RegisterFCMToken stores or updates the mobile app's FCM push token.
@@ -145,6 +217,131 @@ func (api *ServerAPI) RejectApproval(w http.ResponseWriter, r *http.Request) {
 		TargetID:   incID,
 	})
 	writeJSON(w, http.StatusOK, updated)
+}
+
+// actionView is the owner-facing execution detail for an approved remediation action.
+type actionView struct {
+	ID                string            `json:"id"`
+	IncidentID        string            `json:"incident_id"`
+	NodeID            string            `json:"node_id"`
+	ActionID          string            `json:"action_id"`
+	Params            map[string]string `json:"params"`
+	Risk              string            `json:"risk"`
+	SelfImpacting     bool              `json:"self_impacting"`
+	Status            string            `json:"status"`
+	ExitCode          *int              `json:"exit_code,omitempty"`
+	Output            string            `json:"output,omitempty"`
+	CreatedAt         time.Time         `json:"created_at"`
+	ExpiresAt         time.Time         `json:"expires_at"`
+	CompletedAt       *time.Time        `json:"completed_at,omitempty"`
+	IncidentStatus    string            `json:"incident_status,omitempty"`
+	IncidentService   string            `json:"incident_service,omitempty"`
+	IncidentKind      string            `json:"incident_kind,omitempty"`
+	IncidentResource  string            `json:"incident_resource,omitempty"`
+	IncidentDiagnosis string            `json:"incident_diagnosis,omitempty"`
+	NodeMode          string            `json:"node_mode,omitempty"`
+	Cancellable       bool              `json:"cancellable"`
+}
+
+func (api *ServerAPI) buildActionView(ctx context.Context, act db.ActionRecord) actionView {
+	view := actionView{
+		ID:            act.ID,
+		IncidentID:    act.IncidentID,
+		NodeID:        act.NodeID,
+		ActionID:      act.ActionID,
+		Params:        act.Params,
+		Risk:          act.Risk,
+		SelfImpacting: act.SelfImpacting,
+		Status:        act.Status,
+		ExitCode:      act.ExitCode,
+		Output:        act.Output,
+		CreatedAt:     act.CreatedAt,
+		ExpiresAt:     act.ExpiresAt,
+		CompletedAt:   act.CompletedAt,
+		Cancellable:   act.Status == "approved",
+	}
+	if inc, found, err := api.Store.GetIncident(ctx, act.IncidentID); err == nil && found {
+		view.IncidentStatus = inc.Status
+		view.IncidentService = inc.Service
+		view.IncidentKind = inc.Kind
+		view.IncidentResource = inc.Resource
+		view.IncidentDiagnosis = inc.Diagnosis
+	}
+	if node, found, err := api.Store.GetNode(ctx, act.NodeID); err == nil && found {
+		view.NodeMode = node.Mode
+	}
+	return view
+}
+
+// ListActions returns recent remediation actions with execution details (owner only).
+func (api *ServerAPI) ListActions(w http.ResponseWriter, r *http.Request) {
+	acts, err := api.Store.ListActions(r.Context(), 20)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to list actions")
+		return
+	}
+	views := make([]actionView, 0, len(acts))
+	for _, act := range acts {
+		views = append(views, api.buildActionView(r.Context(), act))
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"actions": views})
+}
+
+// CancelAction cancels a queued action that has not been claimed by the agent yet (owner only).
+func (api *ServerAPI) CancelAction(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	actionID := r.PathValue("id")
+	if actionID == "" {
+		writeAPIError(w, http.StatusBadRequest, "missing action id")
+		return
+	}
+	act, found, err := api.Store.GetAction(r.Context(), actionID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to load action")
+		return
+	}
+	if !found {
+		writeAPIError(w, http.StatusNotFound, "action not found")
+		return
+	}
+	if act.Status == "cancelled" {
+		writeJSON(w, http.StatusOK, api.buildActionView(r.Context(), act))
+		return
+	}
+	if act.Status != "approved" {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "la acción ya está en ejecución o finalizada y no se puede cancelar",
+			"code":  "action_not_cancellable",
+		})
+		return
+	}
+	cancelled, err := api.Store.CancelAction(r.Context(), actionID)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "failed to cancel action")
+		return
+	}
+	if !cancelled {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "la acción ya fue recogida por el agente y no se puede cancelar",
+			"code":  "action_not_cancellable",
+		})
+		return
+	}
+	_, _ = api.Store.UpdateIncident(act.IncidentID, "cancelled")
+	_ = api.Store.AppendAudit(r.Context(), db.AuditEntry{
+		ActorType:  "user",
+		ActorID:    claims.UserID,
+		Event:      "remediation.cancelled",
+		TargetType: "action",
+		TargetID:   actionID,
+		Details:    map[string]string{"incident_id": act.IncidentID, "action_id": act.ActionID},
+	})
+	updated, _, _ := api.Store.GetAction(r.Context(), actionID)
+	writeJSON(w, http.StatusOK, api.buildActionView(r.Context(), updated))
 }
 
 // PullAgentActions long-polls for approved signed actions targeting the authenticated agent node.

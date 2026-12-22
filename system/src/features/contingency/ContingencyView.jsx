@@ -18,7 +18,12 @@ export function ContingencyView({ onRecovered }) {
         const data = await pveContingencyApi.getStatus()
         if (active) setPveStatus(data)
       } catch (e) {
-        if (active) setError(e.message || t('common.connectionError'))
+        if (active) {
+          const msg = e?.name === 'AbortError' || e?.message === 'Failed to fetch'
+            ? t('common.connectionError')
+            : (e.message || t('common.connectionError'))
+          setError(msg)
+        }
       }
     }
     load()
@@ -60,7 +65,10 @@ export function ContingencyView({ onRecovered }) {
       })
       setMessage(res.output || actionId)
     } catch (e) {
-      setError(e.message || t('common.error'))
+      const msg = e?.name === 'AbortError' || e?.message === 'Failed to fetch'
+        ? t('common.connectionError')
+        : (e.message || t('common.error'))
+      setError(msg)
     } finally {
       setBusy(false)
     }

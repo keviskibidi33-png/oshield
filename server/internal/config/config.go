@@ -20,6 +20,7 @@ type Config struct {
 	SeedData          bool
 	DatabaseURL       string
 	CORSOrigins       []string
+	WebDir            string
 }
 
 // Load reads .env (if present) and populates Config from environment variables.
@@ -58,6 +59,7 @@ func Load() *Config {
 		SeedData:          getEnv("OZY_SEED_DATA", "false") == "true",
 		DatabaseURL:       dbURL,
 		CORSOrigins:       corsOrigins,
+		WebDir:            getEnv("OZY_WEB_DIR", ""),
 	}
 }
 

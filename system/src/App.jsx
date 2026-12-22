@@ -41,7 +41,12 @@ function AppShell() {
     checkServerHealth(4000).then((ok) => {
       if (active && !ok) setContingency(true)
     })
-    return () => { active = false }
+    const onUnreachable = () => setContingency(true)
+    window.addEventListener('ozyshield:server-unreachable', onUnreachable)
+    return () => {
+      active = false
+      window.removeEventListener('ozyshield:server-unreachable', onUnreachable)
+    }
   }, [])
 
   useEffect(() => {
@@ -51,6 +56,18 @@ function AppShell() {
       onVMDownPush: () => setContingency(true),
     })
   }, [user, navigate])
+
+  useEffect(() => {
+    const onActionQueued = () => {
+      if (window.innerWidth >= 768) {
+        setChatOpen(true)
+      } else if (window.location.pathname !== '/assistant') {
+        navigate('/assistant')
+      }
+    }
+    window.addEventListener('ozyshield:action-queued', onActionQueued)
+    return () => window.removeEventListener('ozyshield:action-queued', onActionQueued)
+  }, [navigate])
 
   if (contingency) {
     return <ContingencyView onRecovered={() => setContingency(false)} />

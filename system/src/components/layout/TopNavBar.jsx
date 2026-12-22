@@ -116,7 +116,7 @@ export function TopNavBar({ onOpenChat }) {
                 <span className="text-xs font-semibold text-on-surface">{t('nav.notifications')}</span>
                 {notifications.length > 0 && (
                   <button type="button" onClick={clearAll} className="text-[11px] text-primary hover:underline">
-                    {t('common.close')}
+                    {t('nav.clearNotifications')}
                   </button>
                 )}
               </div>

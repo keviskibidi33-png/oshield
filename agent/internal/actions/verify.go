@@ -53,6 +53,8 @@ func (v *Verifier) checkOnce(ctx context.Context, actionID string, params map[st
 	switch actionID {
 	case "docker.restart", "docker.start":
 		return v.isContainerHealthy(ctx, params["container"])
+	case "docker.stop":
+		return v.isContainerStopped(ctx, params["container"])
 	case "systemd.restart":
 		out, err := v.cmdRunner(ctx, "systemctl", "is-active", params["unit"])
 		return err == nil && strings.TrimSpace(string(out)) == "active"
@@ -63,6 +65,33 @@ func (v *Verifier) checkOnce(ctx context.Context, actionID string, params map[st
 		// image_prune, journal_vacuum, docker_truncate succeed on exit_code 0
 		return true
 	}
+}
+
+func (v *Verifier) isContainerStopped(ctx context.Context, container string) bool {
+	if v.dockerProxyURL == "" || container == "" {
+		return false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.dockerProxyURL+"/containers/"+container+"/json", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := v.httpClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var insp struct {
+		State struct {
+			Running bool `json:"Running"`
+		} `json:"State"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&insp); err != nil {
+		return false
+	}
+	return !insp.State.Running
 }
 
 func (v *Verifier) isContainerHealthy(ctx context.Context, container string) bool {

@@ -139,6 +139,8 @@ func (e *Executor) buildCommands(ctx context.Context, actionID string, params ma
 		return [][]string{{"docker", "restart", "--time", "30", params["container"]}}, nil
 	case "docker.start":
 		return [][]string{{"docker", "start", params["container"]}}, nil
+	case "docker.stop":
+		return [][]string{{"docker", "stop", "--time", "30", params["container"]}}, nil
 	case "docker.image_prune":
 		return [][]string{
 			{"docker", "image", "prune", "-f", "--filter", "until=168h"},

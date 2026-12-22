@@ -34,6 +34,7 @@ type Incident struct {
 	Service        string            `json:"service"`
 	Diagnosis      string            `json:"diagnosis"`
 	Remediation    []string          `json:"remediation"`
+	Plan           []string          `json:"plan,omitempty"`
 	ProposedAction *string           `json:"proposed_action,omitempty"`
 	ProposedParams map[string]string `json:"proposed_params,omitempty"`
 	ManualOnly     bool              `json:"manual_only"`
@@ -45,13 +46,27 @@ type Incident struct {
 
 // DeviceRecord represents an enrolled mobile approval device with its ECDSA P-256 public key.
 type DeviceRecord struct {
-	ID           string     `json:"id"`
-	UserID       string     `json:"user_id"`
-	Name         string     `json:"name"`
-	PublicKeyPEM string     `json:"public_key_pem"`
-	Fingerprint  string     `json:"fingerprint"`
-	CreatedAt    time.Time  `json:"created_at"`
-	RevokedAt    *time.Time `json:"revoked_at,omitempty"`
+	ID                 string     `json:"id"`
+	UserID             string     `json:"user_id"`
+	Name               string     `json:"name"`
+	PublicKeyPEM       string     `json:"public_key_pem"`
+	Fingerprint        string     `json:"fingerprint"`
+	CreatedAt          time.Time  `json:"created_at"`
+	RevokedAt          *time.Time `json:"revoked_at,omitempty"`
+	PublicKeyAlgorithm string     `json:"public_key_algorithm,omitempty"`
+	Capabilities       []string   `json:"capabilities,omitempty"`
+	LastUsedAt         *time.Time `json:"last_used_at,omitempty"`
+	ApprovalCount      int        `json:"approval_count"`
+}
+
+// IsIncidentClosed reports whether an incident status is terminal and must not receive new approvals or proposals.
+func IsIncidentClosed(status string) bool {
+	switch status {
+	case "resolved", "rejected", "annulled":
+		return true
+	default:
+		return false
+	}
 }
 
 // EnrollTokenRecord represents a single-use QR enrollment token.
@@ -177,7 +192,7 @@ type Store interface {
 	ConsumeEnrollToken(ctx context.Context, tokenHash string) (EnrollTokenRecord, bool, error)
 	SaveDevice(ctx context.Context, dev DeviceRecord) error
 	GetDevice(ctx context.Context, deviceID string) (DeviceRecord, bool, error)
-	ListDevices(ctx context.Context) ([]DeviceRecord, error)
+	ListDevices(ctx context.Context, userID string) ([]DeviceRecord, error)
 	RevokeDevice(ctx context.Context, deviceID string) error
 	SaveFCMToken(ctx context.Context, userID, deviceID, fcmToken string) error
 	ListOwnerFCMTokens(ctx context.Context) ([]string, error)
@@ -185,8 +200,10 @@ type Store interface {
 	// Actions, Approvals & Nonces
 	CreateAction(ctx context.Context, act ActionRecord) error
 	GetAction(ctx context.Context, id string) (ActionRecord, bool, error)
+	ListActions(ctx context.Context, limit int) ([]ActionRecord, error)
 	ListPendingActionsForNode(ctx context.Context, nodeID string) ([]ActionRecord, error)
 	MarkActionExecuting(ctx context.Context, id string) (bool, error)
+	CancelAction(ctx context.Context, id string) (bool, error)
 	CompleteAction(ctx context.Context, id string, status string, exitCode int, output string) error
 	SaveApproval(ctx context.Context, apr ApprovalRecord) error
 	ConsumeNonce(ctx context.Context, nonce string, expiresAt time.Time) (bool, error)
@@ -246,18 +263,36 @@ type ChatProposal struct {
 	CreatedAt     time.Time         `json:"created_at"`
 }
 
+// ChatIncidentFeedback is the structured diagnosis and remediation plan attached to an assistant message.
+type ChatIncidentFeedback struct {
+	IncidentID     string            `json:"incident_id"`
+	NodeID         string            `json:"node_id"`
+	Service        string            `json:"service"`
+	Status         string            `json:"status"`
+	Diagnosis      string            `json:"diagnosis"`
+	Evidence       []string          `json:"evidence"`
+	Plan           []string          `json:"plan"`
+	ProposedAction string            `json:"proposed_action,omitempty"`
+	Risk           string            `json:"risk,omitempty"`
+	Params         map[string]string `json:"params,omitempty"`
+}
+
 // ChatMessage represents a single user or assistant turn in a chat session.
 type ChatMessage struct {
-	ID             string            `json:"id"`
-	SessionID      string            `json:"session_id"`
-	Role           string            `json:"role"`
-	Content        string            `json:"content"`
-	HealthStatus   string            `json:"health_status,omitempty"`
-	PreventiveTips []string          `json:"preventive_tips,omitempty"`
-	Model          string            `json:"model,omitempty"`
-	SnapshotMeta   map[string]string `json:"snapshot_meta,omitempty"`
-	Proposals      []ChatProposal    `json:"proposals,omitempty"`
-	CreatedAt      time.Time         `json:"created_at"`
+	ID               string                 `json:"id"`
+	SessionID        string                 `json:"session_id"`
+	Role             string                 `json:"role"`
+	Content          string                 `json:"content"`
+	HealthStatus     string                 `json:"health_status,omitempty"`
+	PreventiveTips   []string               `json:"preventive_tips,omitempty"`
+	Model            string                 `json:"model,omitempty"`
+	Provider         string                 `json:"provider,omitempty"`
+	Fallback         bool                   `json:"fallback,omitempty"`
+	FallbackReason   string                 `json:"fallback_reason,omitempty"`
+	IncidentFeedback []ChatIncidentFeedback `json:"incident_feedback,omitempty"`
+	SnapshotMeta     map[string]string      `json:"snapshot_meta,omitempty"`
+	Proposals        []ChatProposal         `json:"proposals,omitempty"`
+	CreatedAt        time.Time              `json:"created_at"`
 }
 
 // MemoryStore is an in-memory, thread-safe implementation of Store for unit tests.
@@ -504,7 +539,7 @@ func (ms *MemoryStore) ValidateAgentToken(_ context.Context, tokenHash string) (
 }
 
 // TouchNodeHeartbeat updates a node's last_seen, version, mode and reported allowlist.
-func (ms *MemoryStore) TouchNodeHeartbeat(_ context.Context, nodeID, version, mode string, _ []byte) error {
+func (ms *MemoryStore) TouchNodeHeartbeat(_ context.Context, nodeID, version, mode string, allowlistJSON []byte) error {
 	ms.mu.Lock()
 	defer ms.mu.Unlock()
 	n, ok := ms.nodes[nodeID]
@@ -517,6 +552,9 @@ func (ms *MemoryStore) TouchNodeHeartbeat(_ context.Context, nodeID, version, mo
 	}
 	if mode != "" {
 		n.Mode = mode
+	}
+	if len(allowlistJSON) > 0 && string(allowlistJSON) != "{}" && string(allowlistJSON) != "null" {
+		n.Allowlist = append(json.RawMessage(nil), allowlistJSON...)
 	}
 	ms.nodes[nodeID] = n
 	return nil

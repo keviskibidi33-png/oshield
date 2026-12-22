@@ -76,16 +76,28 @@ async function tryRefresh() {
   return refreshPromise
 }
 
+function emitServerUnreachable() {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('ozyshield:server-unreachable'))
+  }
+}
+
 async function request(method, path, body, retry = true, timeoutMs = 4000) {
   const token = getAccessToken()
   const headers = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
 
-  const r = await fetchWithTimeout(`${getApiBase()}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  }, timeoutMs)
+  let r
+  try {
+    r = await fetchWithTimeout(`${getApiBase()}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }, timeoutMs)
+  } catch (err) {
+    emitServerUnreachable()
+    throw err
+  }
 
   if (r.status === 401 && retry && path !== '/auth/login' && path !== '/auth/refresh') {
     const refreshed = await tryRefresh()
@@ -94,14 +106,17 @@ async function request(method, path, body, retry = true, timeoutMs = 4000) {
 
   if (!r.ok) {
     let errMsg = `${method} ${path} failed: ${r.status}`
+    let errCode = ''
     try {
       const errJson = await r.json()
       if (errJson?.error) errMsg = errJson.error
+      if (errJson?.code) errCode = errJson.code
     } catch {
       // ignore non-json error body
     }
     const err = new Error(errMsg)
     err.status = r.status
+    if (errCode) err.code = errCode
     throw err
   }
   return r.json()

@@ -18,7 +18,12 @@ function applyThemeToDOM(theme) {
   root.classList.toggle('dark', isDark)
   root.style.colorScheme = isDark ? 'dark' : 'light'
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', isDark ? '#1a1c1e' : '#f8fafc')
+  if (meta && typeof window !== 'undefined' && window.getComputedStyle) {
+    const rgb = window.getComputedStyle(root).getPropertyValue('--color-surface').trim().split(/\s+/).map(Number)
+    if (rgb.length === 3 && rgb.every(Number.isFinite)) {
+      meta.setAttribute('content', `rgb(${rgb.join(', ')})`)
+    }
+  }
   return isDark
 }
 

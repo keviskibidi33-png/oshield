@@ -75,7 +75,16 @@ func TestAISettingsEndpoints(t *testing.T) {
 	mockProvider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/models" {
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]string{{"id": "gpt-4o-mini"}},
+				"data": []map[string]any{
+					{"id": "gpt-4o-mini"},
+					{"id": "deepseek-v4.1-flash-free", "type": "chat", "cost": map[string]any{"text": map[string]any{"input": map[string]any{"price": 0}, "output": map[string]any{"price": 0}}}},
+				},
+			})
+			return
+		}
+		if r.URL.Path == "/chat/completions" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"content": "pong"}}},
 			})
 			return
 		}
@@ -95,12 +104,33 @@ func TestAISettingsEndpoints(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /v1/ai/test status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
+
+	// 5. OpenAI URL with an OpenCode key must be rejected before saving/testing.
+	mismatchBody, _ := json.Marshal(map[string]string{
+		"provider": "openai_compat",
+		"base_url": "https://api.openai.com/v1",
+		"api_key":  "oc_sk_test_mismatch",
+		"model":    "deepseek-v4-pro",
+	})
+	req = httptest.NewRequest(http.MethodPut, "/v1/ai/settings", bytes.NewReader(mismatchBody))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for OpenAI URL + OpenCode key, got %d: %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestRediagnoseAndSimulateCrashScenarios(t *testing.T) {
-	_, handler, tok := newTestOwnerAPI(t)
+	api, handler, tok := newTestOwnerAPI(t)
 
-	for _, scenario := range []string{"supabase_auth_down", "disk_critical", "postgres_lock", "pve_vm_down"} {
+	wantActions := map[string]string{
+		"supabase_auth_down": "docker.start",
+		"disk_critical":      "docker.image_prune",
+		"postgres_lock":      "",
+		"pve_vm_down":        "vm.start",
+	}
+	for _, scenario := range []string{"disk_critical", "supabase_auth_down", "postgres_lock", "pve_vm_down"} {
 		body, _ := json.Marshal(map[string]string{"scenario": scenario})
 		req := httptest.NewRequest(http.MethodPost, "/v1/simulate-crash", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+tok)
@@ -113,6 +143,14 @@ func TestRediagnoseAndSimulateCrashScenarios(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &inc); err != nil {
 			t.Fatalf("unmarshal incident: %v", err)
 		}
+		wantAction := wantActions[scenario]
+		if wantAction != "" {
+			if inc.ProposedAction == nil || *inc.ProposedAction != wantAction || inc.ManualOnly {
+				t.Fatalf("simulate-crash %s expected action %q, got %+v", scenario, wantAction, inc)
+			}
+		} else if !inc.ManualOnly || inc.ProposedAction != nil {
+			t.Fatalf("simulate-crash %s expected manual-only diagnosis, got %+v", scenario, inc)
+		}
 
 		req2 := httptest.NewRequest(http.MethodPost, "/v1/incidents/"+inc.ID+"/rediagnose", nil)
 		req2.Header.Set("Authorization", "Bearer "+tok)
@@ -120,6 +158,19 @@ func TestRediagnoseAndSimulateCrashScenarios(t *testing.T) {
 		handler.ServeHTTP(rec2, req2)
 		if rec2.Code != http.StatusOK {
 			t.Fatalf("rediagnose %s status = %d, want 200: %s", inc.ID, rec2.Code, rec2.Body.String())
+		}
+		persisted, found, err := api.Store.GetIncident(t.Context(), inc.ID)
+		if err != nil || !found {
+			t.Fatalf("rediagnose %s did not persist incident: found=%v err=%v", scenario, found, err)
+		}
+		if persisted.Diagnosis == "" {
+			t.Fatalf("rediagnose %s persisted empty diagnosis", scenario)
+		}
+		if len(persisted.Plan) == 0 {
+			t.Fatalf("rediagnose %s persisted empty remediation plan", scenario)
+		}
+		if wantAction != "" && (persisted.ProposedAction == nil || *persisted.ProposedAction != wantAction) {
+			t.Fatalf("rediagnose %s lost proposed action %q: %+v", scenario, wantAction, persisted)
 		}
 	}
 }

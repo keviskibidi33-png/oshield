@@ -103,9 +103,16 @@ func (m *OfflineMonitor) CheckOnce(ctx context.Context) {
 				LogLine:     "Node heartbeat missed for more than 90s",
 				Service:     "system",
 				Diagnosis:   "El nodo dejó de enviar heartbeat al servidor central.",
-				Remediation: []string{"Verificar conectividad Tailscale y estado del servicio ozyagent."},
-				Status:      "critical",
-				Timestamp:   now,
+				Remediation: []string{"Node heartbeat missed for more than 90s"},
+				Plan: []string{
+					"Verificar que el nodo esté encendido y accesible desde su consola.",
+					"Comprobar la conectividad Tailscale y la IP del tailnet.",
+					"Revisar el estado del servicio ozyagent y sus logs.",
+					"Confirmar que el heartbeat reaparece en OzyShield.",
+				},
+				ManualOnly: true,
+				Status:     "critical",
+				Timestamp:  now,
 			}
 			if _, created, err := m.store.UpsertIncidentByFingerprint(ctx, inc); err == nil && created {
 				slog.Warn("node marked offline", "node_id", n.NodeID)

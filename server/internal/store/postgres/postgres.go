@@ -20,6 +20,56 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
+// incidentDiagnosisMeta is the JSON shape persisted in incidents.diagnosis_obj.
+// It matches the public Incident JSON contract (plan/proposed_action/proposed_params/manual_only).
+type incidentDiagnosisMeta struct {
+	Plan           []string          `json:"plan,omitempty"`
+	ProposedAction *string           `json:"proposed_action"`
+	ProposedParams map[string]string `json:"proposed_params"`
+	ManualOnly     bool              `json:"manual_only"`
+}
+
+func encodeIncidentDiagnosisMeta(inc db.Incident) []byte {
+	raw, err := json.Marshal(incidentDiagnosisMeta{
+		Plan:           inc.Plan,
+		ProposedAction: inc.ProposedAction,
+		ProposedParams: inc.ProposedParams,
+		ManualOnly:     inc.ManualOnly,
+	})
+	if err != nil {
+		return []byte("{}")
+	}
+	return raw
+}
+
+func applyIncidentDiagnosisMeta(inc *db.Incident, raw []byte) {
+	if inc == nil || len(raw) == 0 || string(raw) == "null" {
+		return
+	}
+	// Accept legacy keys written by older builds as a read-only fallback.
+	var meta struct {
+		Plan           []string          `json:"plan"`
+		ProposedAction *string           `json:"proposed_action"`
+		ProposedParams map[string]string `json:"proposed_params"`
+		ActionID       *string           `json:"action_id"`
+		Params         map[string]string `json:"params"`
+		ManualOnly     bool              `json:"manual_only"`
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return
+	}
+	if meta.ProposedAction == nil {
+		meta.ProposedAction = meta.ActionID
+	}
+	if meta.ProposedParams == nil {
+		meta.ProposedParams = meta.Params
+	}
+	inc.Plan = meta.Plan
+	inc.ProposedAction = meta.ProposedAction
+	inc.ProposedParams = meta.ProposedParams
+	inc.ManualOnly = meta.ManualOnly
+}
+
 // Open connects to PostgreSQL, runs embedded versioned migrations, and returns a Store.
 func Open(ctx context.Context, dsn string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, dsn)
@@ -88,7 +138,7 @@ func (s *Store) ListNodes() ([]db.Node, error) {
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT node_id, name, os, platform, cpu_count, services, agent_version, mode, last_seen
+		SELECT node_id, name, os, platform, cpu_count, services, allowlist, agent_version, mode, last_seen
 		FROM nodes ORDER BY last_seen DESC
 	`)
 	if err != nil {
@@ -99,11 +149,12 @@ func (s *Store) ListNodes() ([]db.Node, error) {
 	var out []db.Node
 	for rows.Next() {
 		var n db.Node
-		var svcJSON []byte
-		if err := rows.Scan(&n.NodeID, &n.Name, &n.OS, &n.Platform, &n.CPUCount, &svcJSON, &n.AgentVersion, &n.Mode, &n.LastSeen); err != nil {
+		var svcJSON, allowJSON []byte
+		if err := rows.Scan(&n.NodeID, &n.Name, &n.OS, &n.Platform, &n.CPUCount, &svcJSON, &allowJSON, &n.AgentVersion, &n.Mode, &n.LastSeen); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(svcJSON, &n.Services)
+		n.Allowlist = allowJSON
 		out = append(out, n)
 	}
 	return out, rows.Err()
@@ -127,14 +178,7 @@ func (s *Store) AddIncident(inc db.Incident) (db.Incident, error) {
 	if err != nil {
 		return inc, err
 	}
-	diagObjJSON, err := json.Marshal(map[string]any{
-		"proposed_action": inc.ProposedAction,
-		"proposed_params": inc.ProposedParams,
-		"manual_only":     inc.ManualOnly,
-	})
-	if err != nil {
-		diagObjJSON = []byte("{}")
-	}
+	diagObjJSON := encodeIncidentDiagnosisMeta(inc)
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO incidents (id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
@@ -164,18 +208,7 @@ func (s *Store) ListIncidents() ([]db.Incident, error) {
 		if err := rows.Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp); err != nil {
 			return nil, err
 		}
-		if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
-			var dobj struct {
-				ProposedAction *string           `json:"proposed_action"`
-				ProposedParams map[string]string `json:"proposed_params"`
-				ManualOnly     bool              `json:"manual_only"`
-			}
-			if json.Unmarshal(diagObjJSON, &dobj) == nil {
-				inc.ProposedAction = dobj.ProposedAction
-				inc.ProposedParams = dobj.ProposedParams
-				inc.ManualOnly = dobj.ManualOnly
-			}
-		}
+		applyIncidentDiagnosisMeta(&inc, diagObjJSON)
 		_ = json.Unmarshal(remJSON, &inc.Remediation)
 		out = append(out, inc)
 	}
@@ -198,18 +231,7 @@ func (s *Store) UpdateIncident(id string, status string) (db.Incident, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inc, errors.New("incident not found")
 	}
-		if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
-			var dobj struct {
-				ProposedAction *string           `json:"proposed_action"`
-				ProposedParams map[string]string `json:"proposed_params"`
-				ManualOnly     bool              `json:"manual_only"`
-			}
-			if json.Unmarshal(diagObjJSON, &dobj) == nil {
-				inc.ProposedAction = dobj.ProposedAction
-				inc.ProposedParams = dobj.ProposedParams
-				inc.ManualOnly = dobj.ManualOnly
-			}
-		}
+	applyIncidentDiagnosisMeta(&inc, diagObjJSON)
 	_ = json.Unmarshal(remJSON, &inc.Remediation)
 	return inc, err
 }
@@ -233,18 +255,7 @@ func (s *Store) UpdateIncidentTeam(id string, team string) (db.Incident, error) 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inc, errors.New("incident not found")
 	}
-		if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
-			var dobj struct {
-				ProposedAction *string           `json:"proposed_action"`
-				ProposedParams map[string]string `json:"proposed_params"`
-				ManualOnly     bool              `json:"manual_only"`
-			}
-			if json.Unmarshal(diagObjJSON, &dobj) == nil {
-				inc.ProposedAction = dobj.ProposedAction
-				inc.ProposedParams = dobj.ProposedParams
-				inc.ManualOnly = dobj.ManualOnly
-			}
-		}
+	applyIncidentDiagnosisMeta(&inc, diagObjJSON)
 	_ = json.Unmarshal(remJSON, &inc.Remediation)
 	return inc, err
 }
@@ -408,18 +419,7 @@ func (s *Store) UpsertIncidentByFingerprint(ctx context.Context, inc db.Incident
 			&diagObjJSON, &remJSON, &existing.Status, &existing.AttemptCount, &existing.AssignedTeam, &existing.Timestamp,
 		)
 		if err == nil {
-			if len(diagObjJSON) > 0 && string(diagObjJSON) != "null" {
-				var dobj struct {
-					ProposedAction *string           `json:"proposed_action"`
-					ProposedParams map[string]string `json:"proposed_params"`
-					ManualOnly     bool              `json:"manual_only"`
-				}
-				if json.Unmarshal(diagObjJSON, &dobj) == nil {
-					existing.ProposedAction = dobj.ProposedAction
-					existing.ProposedParams = dobj.ProposedParams
-					existing.ManualOnly = dobj.ManualOnly
-				}
-			}
+			applyIncidentDiagnosisMeta(&existing, diagObjJSON)
 			_ = json.Unmarshal(remJSON, &existing.Remediation)
 			return existing, false, nil
 		}

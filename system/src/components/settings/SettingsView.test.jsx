@@ -45,8 +45,8 @@ describe('SettingsView Motor IA tab', () => {
   })
 
   it('loads AI settings, tests connection, and saves settings for owner', async () => {
-    api.post.mockResolvedValue({ models: ['gpt-4o-mini', 'gpt-4o'] })
-    api.put.mockResolvedValue({ has_api_key: true, api_key_masked: 'sk-****1234' })
+    api.post.mockResolvedValue({ models: ['deepseek-v4-pro', 'kimi-k3'], used_model: 'deepseek-v4-pro' })
+    api.put.mockResolvedValue({ has_api_key: true, api_key_masked: 'sk-****1234', active: true })
 
     render(
       <MemoryRouter>
@@ -61,14 +61,15 @@ describe('SettingsView Motor IA tab', () => {
       expect(api.get).toHaveBeenCalledWith('/ai/settings')
     })
 
-    expect(await screen.findByText('OpenCode Zen')).toBeTruthy()
-    fireEvent.click(screen.getByText('OpenCode Zen'))
+    expect(await screen.findByText('OpenCode Go')).toBeTruthy()
+    expect(screen.getByText('OpenCode Console')).toBeTruthy()
+    fireEvent.click(screen.getByText('OpenCode Go'))
 
     fireEvent.click(screen.getByText('settings.aiTestConnection'))
     await waitFor(() => {
       expect(api.post).toHaveBeenCalledWith(
         '/ai/test',
-        expect.objectContaining({ base_url: 'https://opencode.ai/zen/v1' }),
+        expect.objectContaining({ base_url: 'https://opencode.ai/inference/go/openai/v1' }),
         15000
       )
     })
@@ -77,7 +78,7 @@ describe('SettingsView Motor IA tab', () => {
     await waitFor(() => {
       expect(api.put).toHaveBeenCalledWith(
         '/ai/settings',
-        expect.objectContaining({ base_url: 'https://opencode.ai/zen/v1' }),
+        expect.objectContaining({ provider: 'openai_compat', base_url: 'https://opencode.ai/inference/go/openai/v1', model: 'deepseek-v4-pro' }),
         { timeout: 10000 }
       )
     })

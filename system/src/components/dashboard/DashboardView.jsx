@@ -7,6 +7,8 @@ import { AIIcon } from '../shared/AIIcon'
 import { SimulateIncidentMenu } from '../shared/SimulateIncidentMenu'
 import { Badge } from '../shared/Badge'
 
+const CLOSED_INCIDENT_STATUSES = new Set(['resolved', 'rejected', 'annulled'])
+
 function isNodeOnline(lastSeen) {
   return Date.now() - new Date(lastSeen).getTime() < 90_000
 }
@@ -42,7 +44,7 @@ export function DashboardView({ onOpenChat }) {
   const nodeList = nodes || []
   const incList = incidents || []
   const onlineCount = nodeList.filter((n) => isNodeOnline(n.last_seen)).length
-  const activeCount = incList.filter((i) => i.status === 'critical' || i.status === 'diagnosed' || i.status === 'acknowledged' || i.status === 'remediation_failed').length
+  const activeCount = incList.filter((i) => !CLOSED_INCIDENT_STATUSES.has(i.status)).length
   const resolvedCount = incList.filter((i) => i.status === 'resolved').length
   const healthPct = nodeList.length > 0 ? Math.round((onlineCount / nodeList.length) * 100) : 100
 
@@ -68,7 +70,10 @@ export function DashboardView({ onOpenChat }) {
           {onOpenChat && (
             <button
               type="button"
-              onClick={onOpenChat}
+              onClick={() => {
+                if (window.innerWidth >= 768) onOpenChat()
+                else navigate('/assistant')
+              }}
               className="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary text-xs md:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:opacity-90 transition-opacity"
             >
               <AIIcon size={18} />

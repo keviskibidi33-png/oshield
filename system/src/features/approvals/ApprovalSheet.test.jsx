@@ -31,4 +31,23 @@ describe('ApprovalSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: /Aprobar y Ejecutar/i }))
     expect(await screen.findByText(/código TOTP de 6 dígitos/i)).toBeInTheDocument()
   })
+
+  it('locks approval after three HITL attempts', () => {
+    render(
+      <I18nProvider>
+        <ApprovalSheet
+          incident={{
+            id: 'inc_3',
+            node_id: 'vm100',
+            proposed_action: 'docker.restart',
+            proposed_params: { container: 'supabase-auth' },
+            manual_only: false,
+            attempt_count: 3,
+          }}
+        />
+      </I18nProvider>
+    )
+    expect(screen.getByText(/límite de 3 intentos HITL/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Aprobar y Ejecutar/i })).not.toBeInTheDocument()
+  })
 })

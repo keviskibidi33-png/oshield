@@ -6,6 +6,8 @@ import { useI18n } from '../../contexts/I18nContext'
 import { Badge } from '../shared/Badge'
 import { SimulateIncidentMenu } from '../shared/SimulateIncidentMenu'
 
+const CLOSED_STATUSES = new Set(['resolved', 'rejected', 'annulled'])
+
 export function LogsView() {
   const navigate = useNavigate()
   const { t, formatRelativeTime } = useI18n()
@@ -16,13 +18,13 @@ export function LogsView() {
   const { data: incidents, loading } = usePolling(fetchIncidents, 5000)
 
   const list = incidents || []
-  const criticalCount = list.filter((i) => i.status !== 'resolved' && i.status !== 'annulled').length
+  const criticalCount = list.filter((i) => !CLOSED_STATUSES.has(i.status)).length
   const resolvedCount = list.filter((i) => i.status === 'resolved').length
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return list.filter((inc) => {
-      if (filter === 'critical' && (inc.status === 'resolved' || inc.status === 'annulled')) return false
+      if (filter === 'critical' && CLOSED_STATUSES.has(inc.status)) return false
       if (filter === 'resolved' && inc.status !== 'resolved') return false
       if (!q) return true
       return (

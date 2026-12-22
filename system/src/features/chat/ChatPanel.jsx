@@ -1,12 +1,15 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { Modal } from '../../components/shared/Modal'
 import { AIIcon } from '../../components/shared/AIIcon'
 import { ApprovalSheet } from '../approvals/ApprovalSheet'
+import { AgentActivityCard } from './AgentActivityCard'
 
 const CHAT_TIMEOUT_MS = 30000
+const ACTIVE_ACTION_STATUSES = new Set(['approved', 'executing'])
+const RECENT_ACTION_WINDOW_MS = 30 * 60 * 1000
 
 export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const { t, lang } = useI18n()
@@ -21,7 +24,13 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const [models, setModels] = useState([])
   const [aiMode, setAiMode] = useState('heuristic')
   const [selectedModel, setSelectedModel] = useState('auto')
+  const [closedProposalIds, setClosedProposalIds] = useState(() => new Set())
+  const [actions, setActions] = useState([])
+  const [actionError, setActionError] = useState('')
+  const [actionNotice, setActionNotice] = useState('')
+  const [cancellingActionId, setCancellingActionId] = useState('')
   const bottomRef = useRef(null)
+  const actionsRef = useRef(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' })
@@ -38,14 +47,79 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
   }, [incidentContext?.id, incidentContext?.service, incidentContext?.node_id, t])
 
   useEffect(() => {
-    if (!isOwner) return
-    api.get('/ai/models')
-      .then((res) => {
-        if (res?.mode) setAiMode(res.mode)
-        if (Array.isArray(res?.models)) setModels(res.models)
-      })
-      .catch(() => {})
+    if (!isOwner) return undefined
+    let active = true
+    const loadAIModels = () => {
+      api.get('/ai/models')
+        .then((res) => {
+          if (!active) return
+          if (res?.mode) setAiMode(res.mode)
+          if (Array.isArray(res?.models)) {
+            setModels(res.models)
+            setSelectedModel((prev) => {
+              if (prev === 'auto') return prev
+              return res.models.includes(prev) ? prev : 'auto'
+            })
+          }
+        })
+        .catch(() => {})
+    }
+    loadAIModels()
+    window.addEventListener('ozyshield:ai-settings-updated', loadAIModels)
+    return () => {
+      active = false
+      window.removeEventListener('ozyshield:ai-settings-updated', loadAIModels)
+    }
   }, [isOwner])
+
+  const refreshActions = useCallback(async () => {
+    if (!isOwner) return
+    try {
+      const res = await api.get('/actions')
+      setActions(Array.isArray(res) ? res : (res?.actions || []))
+    } catch {
+      // keep the last known activity while polling
+    }
+  }, [isOwner])
+
+  useEffect(() => {
+    if (!isOwner) return undefined
+    refreshActions()
+    const timer = setInterval(refreshActions, 2000)
+    const onQueued = () => {
+      setActionNotice(t('chat.agentAlreadyApproved'))
+      refreshActions()
+      setTimeout(() => actionsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 120)
+    }
+    const onUpdated = () => refreshActions()
+    window.addEventListener('ozyshield:action-queued', onQueued)
+    window.addEventListener('ozyshield:action-updated', onUpdated)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('ozyshield:action-queued', onQueued)
+      window.removeEventListener('ozyshield:action-updated', onUpdated)
+    }
+  }, [isOwner, refreshActions, t])
+
+  async function handleCancelAction(actionId) {
+    if (!actionId || cancellingActionId) return
+    setActionError('')
+    setCancellingActionId(actionId)
+    try {
+      const updated = await api.post(`/actions/${actionId}/cancel`, {})
+      setActions((prev) => prev.map((a) => (a.id === actionId ? { ...a, ...updated } : a)))
+      window.dispatchEvent(new Event('ozyshield:action-updated'))
+    } catch (e) {
+      if (e?.code === 'action_not_cancellable') {
+        setActionError(t('chat.agentCancelUnavailable'))
+      } else {
+        setActionError(e.message || t('chat.agentCancelError'))
+      }
+      await refreshActions()
+    } finally {
+      setCancellingActionId('')
+    }
+  }
 
   useEffect(() => {
     if (!busy) {
@@ -77,18 +151,27 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
       const userTurn = { id: `u_${Date.now()}`, role: 'user', content: t('chat.quickAllOk') }
       setMessages((prev) => [...prev, userTurn])
       try {
-        const res = await api.post('/chat/health-brief', { node_id: nodeId, lang, model: selectedModel }, CHAT_TIMEOUT_MS)
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `a_${Date.now()}`,
-            role: 'assistant',
-            content: res.reply,
-            health_status: res.health_status,
-            preventive_tips: res.preventive_tips,
-            proposals: res.proposed_actions || [],
-          },
-        ])
+        const res = await api.post(
+          '/chat/health-brief',
+          { session_id: sessionId, node_id: nodeId, lang, model: selectedModel },
+          CHAT_TIMEOUT_MS
+        )
+        if (res.session_id) setSessionId(res.session_id)
+        if (res.message) {
+          setMessages((prev) => [...prev, { ...res.message, role: 'assistant' }])
+        } else {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a_${Date.now()}`,
+              role: 'assistant',
+              content: res.reply,
+              health_status: res.health_status,
+              preventive_tips: res.preventive_tips,
+              proposals: res.proposed_actions || [],
+            },
+          ])
+        }
       } catch (e) {
         setError(e.message || t('common.error'))
       } finally {
@@ -123,11 +206,32 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
     }
   }
 
+  function focusAgentActivity() {
+    setActionNotice(t('chat.agentAlreadyApproved'))
+    refreshActions()
+    setTimeout(() => actionsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 100)
+  }
+
   async function handleSolve(prop) {
     setError('')
+    setActionError('')
     try {
       if (prop.id) {
         const inc = await api.post(`/chat/proposals/${prop.id}/materialize`, {})
+        if (['resolved', 'rejected', 'annulled'].includes(inc?.status)) {
+          setClosedProposalIds((prev) => {
+            const next = new Set(prev)
+            next.add(prop.id)
+            return next
+          })
+          setError(t('chat.closedProposal'))
+          return
+        }
+        if (['approved', 'executing'].includes(inc?.status)) {
+          setMaterializedInc(null)
+          focusAgentActivity()
+          return
+        }
         setMaterializedInc(inc)
         return
       }
@@ -135,6 +239,16 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         const list = await api.get('/incidents')
         const found = (list || []).find((i) => i.id === prop.incident_id)
         if (found) {
+          if (['resolved', 'rejected', 'annulled'].includes(found.status)) {
+            const closedErr = new Error(t('chat.closedProposal'))
+            closedErr.code = 'incident_closed'
+            throw closedErr
+          }
+          if (['approved', 'executing'].includes(found.status)) {
+            setMaterializedInc(null)
+            focusAgentActivity()
+            return
+          }
           setMaterializedInc({
             ...found,
             proposed_action: found.proposed_action || prop.action_id,
@@ -144,15 +258,20 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
           return
         }
       }
-      setMaterializedInc({
-        id: prop.incident_id || `inc_chat_${Date.now()}`,
-        node_id: prop.node_id,
-        proposed_action: prop.action_id,
-        proposed_params: prop.params || {},
-        manual_only: false,
-      })
+      throw new Error(t('chat.noProposalTarget'))
     } catch (e) {
-      setError(e.message || t('common.error'))
+      if (e?.code === 'incident_closed') {
+        if (prop.id) {
+          setClosedProposalIds((prev) => {
+            const next = new Set(prev)
+            next.add(prop.id)
+            return next
+          })
+        }
+        setError(t('chat.closedProposal'))
+        return
+      }
+      setError(e.message || t('chat.materializeError'))
     }
   }
 
@@ -167,6 +286,9 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
     t('chat.stepInvestigating'),
     t('chat.stepPlanning'),
   ]
+  const visibleActions = actions
+    .filter((a) => ACTIVE_ACTION_STATUSES.has(a.status) || (a.created_at && Date.now() - new Date(a.created_at).getTime() < RECENT_ACTION_WINDOW_MS))
+    .slice(0, 3)
 
   return (
     <div className="flex flex-col h-full">
@@ -186,7 +308,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         {messages.length > 0 && (
           <button
             type="button"
-            onClick={() => { setMessages([]); setSessionId('') }}
+            onClick={() => { setMessages([]); setSessionId(''); setClosedProposalIds(new Set()) }}
             className="ml-auto px-2.5 py-1.5 rounded-full text-[11px] text-on-surface-variant hover:text-on-surface"
           >
             {t('chat.clearChat')}
@@ -196,7 +318,40 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto custom-scrollbar py-4 space-y-4">
-        {messages.length === 0 && (
+        {visibleActions.length > 0 && (
+          <div ref={actionsRef} className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-primary">
+                <span className="material-symbols-outlined text-[16px]">memory</span>
+                {t('chat.agentActivityTitle')}
+              </div>
+              <span className="inline-flex items-center gap-1 text-[10px] text-success">
+                <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+                {t('chat.agentActivityLive')}
+              </span>
+            </div>
+            {actionNotice && (
+              <p className="text-[11px] text-primary bg-primary/10 border border-primary/25 rounded-xl px-3 py-2">
+                {actionNotice}
+              </p>
+            )}
+            {actionError && (
+              <p className="text-[11px] text-error bg-error/10 border border-error/30 rounded-xl px-3 py-2">
+                {actionError}
+              </p>
+            )}
+            {visibleActions.map((act) => (
+              <AgentActivityCard
+                key={act.id}
+                action={act}
+                cancelling={cancellingActionId === act.id}
+                onCancel={() => handleCancelAction(act.id)}
+              />
+            ))}
+          </div>
+        )}
+
+        {messages.length === 0 && visibleActions.length === 0 && (
           <div className="py-10 text-center space-y-2 text-on-surface-variant">
             <AIIcon size={36} className="text-primary mx-auto" />
             <p className="text-sm font-medium text-on-surface">{t('chat.title')}</p>
@@ -213,16 +368,85 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                   : 'tonal-card text-on-surface rounded-bl-sm'
               }`}
             >
-              {m.role === 'assistant' && m.health_status && (
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${healthBadge(m.health_status).cls}`}>
-                  <span className="material-symbols-outlined text-[14px]">
-                    {m.health_status === 'ok' ? 'verified_user' : 'warning'}
-                  </span>
-                  {healthBadge(m.health_status).text}
-                </span>
+              {m.role === 'assistant' && (m.health_status || m.provider || m.model) && (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {m.health_status && (
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${healthBadge(m.health_status).cls}`}>
+                        <span className="material-symbols-outlined text-[14px]">
+                          {m.health_status === 'ok' ? 'verified_user' : 'warning'}
+                        </span>
+                        {healthBadge(m.health_status).text}
+                      </span>
+                    )}
+                    {m.fallback ? (
+                      <span className="text-[10px] text-tertiary">{t('chat.fallbackNotice')}</span>
+                    ) : m.provider === 'openai_compat' && m.model ? (
+                      <span className="text-[10px] text-on-surface-variant">{t('chat.respondedBy', { model: m.model })}</span>
+                    ) : (
+                      <span className="text-[10px] text-on-surface-variant">{t('chat.heuristicNoProvider')}</span>
+                    )}
+                  </div>
+                  {m.fallback && m.fallback_reason && (
+                    <p className="text-[10px] text-tertiary">{t('chat.fallbackReason', { reason: m.fallback_reason })}</p>
+                  )}
+                </div>
               )}
 
               <p className="whitespace-pre-wrap leading-relaxed text-xs md:text-sm">{m.content}</p>
+
+              {m.incident_feedback?.length > 0 && (
+                <div className="pt-2 border-t border-outline-variant/60 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase text-primary">{t('chat.incidentFeedbackTitle')}</div>
+                  {m.incident_feedback.map((fb, fbIdx) => (
+                    <div key={fb.incident_id || fbIdx} className="p-3 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="material-symbols-outlined text-primary text-[16px]">troubleshoot</span>
+                          <span className="font-mono text-xs font-bold text-on-surface truncate">{fb.node_id} · {fb.service}</span>
+                        </div>
+                        <span className="text-[10px] font-mono uppercase text-on-surface-variant">{fb.status}</span>
+                      </div>
+                      {fb.diagnosis && (
+                        <p className="text-xs text-on-surface">
+                          <span className="font-semibold text-on-surface-variant">{t('chat.diagnosisLabel')}: </span>
+                          {fb.diagnosis}
+                        </p>
+                      )}
+                      {fb.evidence?.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-semibold uppercase text-on-surface-variant">{t('chat.evidenceLabel')}</div>
+                          <ul className="space-y-0.5">
+                            {fb.evidence.map((ev, evIdx) => (
+                              <li key={evIdx} className="text-[11px] font-mono text-on-surface-variant break-words">• {ev}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {fb.plan?.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-semibold uppercase text-primary">{t('chat.planLabel')}</div>
+                          <ol className="list-decimal pl-4 space-y-0.5">
+                            {fb.plan.map((step, stepIdx) => (
+                              <li key={stepIdx} className="text-xs text-on-surface leading-relaxed">{step}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+                      {fb.proposed_action && (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="font-mono font-semibold text-primary">{fb.proposed_action}</span>
+                          {fb.risk && (
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${fb.risk === 'high' ? 'bg-error-container/40 text-error' : 'bg-tertiary-container/40 text-tertiary'}`}>
+                              {fb.risk === 'high' ? t('approval.riskHigh') : t('approval.riskMedium')}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {m.preventive_tips?.length > 0 && (
                 <div className="pt-2 border-t border-outline-variant/60 space-y-1">
@@ -241,27 +465,44 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
               {m.proposals?.length > 0 && (
                 <div className="pt-2 border-t border-outline-variant/60 space-y-2">
                   <div className="text-[11px] font-semibold uppercase text-primary">{t('chat.proposedActions')}</div>
-                  {m.proposals.map((prop, idx) => (
-                    <div key={prop.id || idx} className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-bold text-on-surface">{prop.action_id}</span>
-                        <span className="text-[10px] font-mono text-on-surface-variant">{prop.node_id}</span>
+                  {m.proposals.map((prop, idx) => {
+                    const isClosed = prop.id ? closedProposalIds.has(prop.id) : false
+                    const propRisk = prop.risk === 'high' ? t('approval.riskHigh') : t('approval.riskMedium')
+                    const paramKeys = prop.params ? Object.keys(prop.params) : []
+                    return (
+                      <div key={prop.id || idx} className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-on-surface">{prop.action_id}</span>
+                          <span className="text-[10px] font-mono text-on-surface-variant">{prop.node_id}</span>
+                        </div>
+                        {prop.risk && (
+                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${prop.risk === 'high' ? 'bg-error-container/40 text-error' : 'bg-tertiary-container/40 text-tertiary'}`}>
+                            {propRisk}
+                          </span>
+                        )}
+                        {prop.rationale && <p className="text-xs text-on-surface-variant">{prop.rationale}</p>}
+                        {paramKeys.length > 0 && (
+                          <pre className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant font-mono text-[10px] text-on-surface overflow-x-auto">
+                            {JSON.stringify(prop.params, null, 2)}
+                          </pre>
+                        )}
+                        {isClosed ? (
+                          <p className="text-[11px] text-error">{t('chat.closedProposal')}</p>
+                        ) : isOwner ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSolve(prop)}
+                            className="w-full min-h-[40px] py-1.5 px-3 rounded-lg bg-primary text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">build</span>
+                            {t('chat.solveAction')}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-on-surface-variant">{t('chat.ownerOnlyNote')}</span>
+                        )}
                       </div>
-                      {prop.rationale && <p className="text-xs text-on-surface-variant">{prop.rationale}</p>}
-                      {isOwner ? (
-                        <button
-                          type="button"
-                          onClick={() => handleSolve(prop)}
-                          className="w-full min-h-[40px] py-1.5 px-3 rounded-lg bg-primary text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 hover:opacity-90"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">build</span>
-                          {t('chat.solveAction')}
-                        </button>
-                      ) : (
-                        <span className="text-[11px] text-on-surface-variant">{t('chat.ownerOnlyNote')}</span>
-                      )}
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>
@@ -336,7 +577,20 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
 
       <Modal open={!!materializedInc} onClose={() => setMaterializedInc(null)} title={t('approval.proposedAction')}>
         {materializedInc && (
-          <ApprovalSheet incident={materializedInc} onCompleted={() => setMaterializedInc(null)} />
+          <ApprovalSheet
+            incident={materializedInc}
+            onCompleted={(status, action) => {
+              setMaterializedInc(null)
+              if (status === 'approved') {
+                setActionNotice('')
+                refreshActions()
+                window.dispatchEvent(new CustomEvent('ozyshield:action-queued', { detail: action || null }))
+                window.dispatchEvent(new Event('ozyshield:action-updated'))
+              } else if (status === 'rejected') {
+                window.dispatchEvent(new Event('ozyshield:action-updated'))
+              }
+            }}
+          />
         )}
       </Modal>
     </div>

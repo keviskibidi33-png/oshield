@@ -58,6 +58,45 @@ func TestDynamicDiagnoserReloadAndStatus(t *testing.T) {
 	}
 }
 
+func TestDynamicDiagnoserChatHotSwap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{
+				"message": map[string]string{"content": `{"reply":"dynamic ai ok","health_status":"ok","preventive_tips":["mock tip"],"proposed_actions":[]}`},
+			}},
+		})
+	}))
+	defer srv.Close()
+
+	dd := NewDynamicDiagnoser()
+	assistant := NewAssistant(dd)
+	if _, ok := assistant.(*DynamicDiagnoser); !ok {
+		t.Fatalf("expected NewAssistant to keep dynamic wrapper, got %T", assistant)
+	}
+
+	dd.Reload("openai_compat", srv.URL, "sk-test-12345678", "mock-model")
+	reply, err := assistant.Chat(context.Background(), ChatRequest{Message: "status?", Lang: "es"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply.Reply != "dynamic ai ok" {
+		t.Fatalf("expected dynamic AI reply, got %+v", reply)
+	}
+
+	dd.Reload("heuristic", "", "", "")
+	reply, err = assistant.Chat(context.Background(), ChatRequest{Message: "status?", Lang: "es"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply.Reply == "dynamic ai ok" || reply.Model != "heuristic" {
+		t.Fatalf("expected heuristic fallback after reload, got %+v", reply)
+	}
+}
+
 func TestDynamicDiagnoserConcurrent(t *testing.T) {
 	dd := NewDynamicDiagnoser()
 	var wg sync.WaitGroup

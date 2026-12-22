@@ -14,14 +14,20 @@ const maxSnapshotBytes = 8192
 
 // SnapIncidentSummary holds a sanitized active incident summary for heuristic/LLM assistants.
 type SnapIncidentSummary struct {
-	ID             string  `json:"id"`
-	NodeID         string  `json:"node_id"`
-	Kind           string  `json:"kind"`
-	Resource       string  `json:"resource"`
-	Service        string  `json:"service"`
-	Status         string  `json:"status"`
-	ProposedAction *string `json:"proposed_action,omitempty"`
-	LogLine        string  `json:"log_line"`
+	ID             string            `json:"id"`
+	NodeID         string            `json:"node_id"`
+	Kind           string            `json:"kind"`
+	Resource       string            `json:"resource"`
+	Service        string            `json:"service"`
+	Status         string            `json:"status"`
+	Diagnosis      string            `json:"diagnosis,omitempty"`
+	Remediation    []string          `json:"remediation,omitempty"`
+	Plan           []string          `json:"plan,omitempty"`
+	ProposedAction *string           `json:"proposed_action,omitempty"`
+	ProposedParams map[string]string `json:"proposed_params,omitempty"`
+	Risk           string            `json:"risk,omitempty"`
+	ManualOnly     bool              `json:"manual_only,omitempty"`
+	LogLine        string            `json:"log_line"`
 }
 
 // InfrastructureSnapshot holds sanitized live cluster state for proactive AI chat.
@@ -88,11 +94,21 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 
 	var activeIncs []SnapIncidentSummary
 	for _, inc := range incidents {
-		if inc.Status == "resolved" || inc.Status == "annulled" {
+		if db.IsIncidentClosed(inc.Status) {
 			continue
 		}
 		if nodeFilter != "" && inc.NodeID != nodeFilter {
 			continue
+		}
+		risk := ""
+		if inc.ProposedAction != nil {
+			if spec, ok := catalog.GetSpec(*inc.ProposedAction); ok {
+				risk = string(spec.Risk)
+			}
+		}
+		sanitizedParams := make(map[string]string, len(inc.ProposedParams))
+		for k, v := range inc.ProposedParams {
+			sanitizedParams[sanitizeSnapText(k, 48)] = sanitizeSnapText(v, 128)
 		}
 		activeIncs = append(activeIncs, SnapIncidentSummary{
 			ID:             inc.ID,
@@ -101,7 +117,13 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 			Resource:       sanitizeSnapText(inc.Resource, 64),
 			Service:        sanitizeSnapText(inc.Service, 32),
 			Status:         inc.Status,
+			Diagnosis:      sanitizeSnapText(inc.Diagnosis, 500),
+			Remediation:    sanitizeSnapList(inc.Remediation, 8, 240),
+			Plan:           sanitizeSnapList(inc.Plan, 10, 400),
 			ProposedAction: inc.ProposedAction,
+			ProposedParams: sanitizedParams,
+			Risk:           risk,
+			ManualOnly:     inc.ManualOnly,
 			LogLine:        sanitizeSnapText(inc.LogLine, 200),
 		})
 		if len(activeIncs) >= 15 {
@@ -157,4 +179,20 @@ func sanitizeSnapText(s string, maxLen int) string {
 		s = s[:maxLen]
 	}
 	return strings.TrimSpace(s)
+}
+
+func sanitizeSnapList(items []string, maxItems, maxLen int) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) > maxItems {
+		items = items[:maxItems]
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if v := sanitizeSnapText(item, maxLen); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }

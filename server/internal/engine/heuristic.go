@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"strings"
 )
 
@@ -11,13 +12,26 @@ type HeuristicDiagnoser struct{}
 // Diagnose maps known anomaly kinds and log signatures to structured diagnoses.
 func (HeuristicDiagnoser) Diagnose(_ context.Context, in IncidentContext) (Diagnosis, error) {
 	var diag Diagnosis
+	evidence := []string{in.LogLine}
+	if strings.TrimSpace(in.LogLine) == "" {
+		evidence = []string{"Evento detectado en el nodo " + in.NodeID}
+	}
 
 	switch in.Kind {
-	case "docker_down":
+	case "node_offline":
+		diag = Diagnosis{
+			Cause:      "El nodo dejó de enviar heartbeat al servidor central.",
+			Evidence:   evidence,
+			Plan:       nodeOfflinePlan(in),
+			Confidence: 0.85,
+			ManualOnly: true,
+		}
+	case "docker_down", "container_down":
 		act := "docker.start"
 		diag = Diagnosis{
 			Cause:      "El contenedor Docker se detuvo inesperadamente.",
-			Evidence:   []string{in.LogLine},
+			Evidence:   evidence,
+			Plan:       dockerPlan("Iniciar el contenedor Docker detenido", in.Resource, "docker.start"),
 			Confidence: 0.85,
 			ActionID:   &act,
 			Params:     map[string]string{"container": in.Resource},
@@ -26,7 +40,8 @@ func (HeuristicDiagnoser) Diagnose(_ context.Context, in IncidentContext) (Diagn
 		act := "docker.restart"
 		diag = Diagnosis{
 			Cause:      "El contenedor Docker presenta fallos de salud o reinicios repetidos.",
-			Evidence:   []string{in.LogLine},
+			Evidence:   evidence,
+			Plan:       dockerPlan("Reiniciar el contenedor Docker con fallos", in.Resource, "docker.restart"),
 			Confidence: 0.78,
 			ActionID:   &act,
 			Params:     map[string]string{"container": in.Resource},
@@ -34,8 +49,13 @@ func (HeuristicDiagnoser) Diagnose(_ context.Context, in IncidentContext) (Diagn
 	case "disk_critical", "disk_warning":
 		act := "docker.image_prune"
 		diag = Diagnosis{
-			Cause:      "Uso elevado de espacio en disco en el punto de montaje reportado.",
-			Evidence:   []string{in.LogLine},
+			Cause:    "Uso elevado de espacio en disco en el punto de montaje reportado.",
+			Evidence: evidence,
+			Plan: []string{
+				"Revisar el uso de disco por punto de montaje y confirmar que el volumen afectado es el reportado.",
+				"Depurar imágenes Docker antiguas y caché de build mediante la acción aprobada docker.image_prune.",
+				"Verificar que el espacio libre se recuperó y que los servicios siguen saludables.",
+			},
 			Confidence: 0.70,
 			ActionID:   &act,
 			Params:     map[string]string{},
@@ -43,8 +63,13 @@ func (HeuristicDiagnoser) Diagnose(_ context.Context, in IncidentContext) (Diagn
 	case "vm_down":
 		act := "vm.start"
 		diag = Diagnosis{
-			Cause:      "La máquina virtual Proxmox no se encuentra en ejecución.",
-			Evidence:   []string{in.LogLine},
+			Cause:    "La máquina virtual Proxmox no se encuentra en ejecución.",
+			Evidence: evidence,
+			Plan: []string{
+				fmt.Sprintf("Verificar en Proxmox el estado de la VM %s y si hubo un apagado inesperado.", in.Resource),
+				fmt.Sprintf("Iniciar la VM %s mediante la acción aprobada vm.start.", in.Resource),
+				"Confirmar que la VM arranca correctamente y que sus servicios reportan salud.",
+			},
 			Confidence: 0.90,
 			ActionID:   &act,
 			Params:     map[string]string{"vmid": in.Resource},
@@ -53,14 +78,30 @@ func (HeuristicDiagnoser) Diagnose(_ context.Context, in IncidentContext) (Diagn
 		legacy := analyzeHeuristic(in.LogLine, in.Service)
 		diag = Diagnosis{
 			Cause:      legacy.Cause,
-			Evidence:   legacy.Steps,
+			Evidence:   evidence,
+			Plan:       legacy.Steps,
 			Confidence: 0.60,
 			ManualOnly: true,
-		}
-		if strings.Contains(strings.ToLower(in.LogLine), "out of memory") {
-			diag.Evidence = append([]string{in.LogLine}, diag.Evidence...)
 		}
 	}
 
 	return ValidateAndClampAction(diag, in.Allowlist), nil
+}
+
+func nodeOfflinePlan(in IncidentContext) []string {
+	return []string{
+		fmt.Sprintf("Verificar que el nodo %s esté encendido y accesible desde su consola o proveedor.", in.NodeID),
+		"Comprobar la conectividad Tailscale del nodo y si la IP del tailnet responde.",
+		"Revisar el estado del servicio ozyagent y sus logs en el nodo.",
+		"Confirmar que el heartbeat del nodo reaparece en el panel de OzyShield.",
+		"Validar el estado de los servicios del nodo una vez recuperada la conexión.",
+	}
+}
+
+func dockerPlan(prefix, container, actionID string) []string {
+	return []string{
+		fmt.Sprintf("Revisar los logs y el estado actual del contenedor %s.", container),
+		fmt.Sprintf("%s mediante la acción aprobada %s.", prefix, actionID),
+		fmt.Sprintf("Confirmar que el contenedor %s queda activo y saludable.", container),
+	}
 }
