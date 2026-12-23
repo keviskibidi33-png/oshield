@@ -226,6 +226,22 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - APK debug actualizada en `C:\Users\Lenovo\Desktop\OzyShield-debug.apk` (~32.3 MB, bundle con URL LAN, inventario PVE y verificación de plan).
 - Pendiente externo: token de Cloudflare Tunnel + configurar WAF/Access/rate limit en el dashboard; el software ya está preparado para HTTPS detrás de Cloudflare.
 
+## Chat ampliado, Docker/Compose y UI de conversaciones (2026-12-23)
+- Agente `0.5.0`: colector Docker de solo lectura vía socket-proxy (`/containers/json?all=1`) con contenedores, estado, salud, imagen y etiquetas Compose (`project`/`service`), acotado y sanitizado; inventario disponible en snapshot IA.
+- Producción `vm100` reporta 44 contenedores y 16 proyectos Compose (incluye `ozymem-partnet` con `ozymem-server`, `ozymem-memgraph`, `ozymem-memgraph-lab` y el contenedor `created` de despliegue previo). El chat responde consultas por proyecto/servidor con datos reales y sin plan de incidente cuando es solo consulta de estado.
+- Chat lateral rediseñado:
+  - Columna izquierda de conversaciones tipo Antigravity con botón de nueva conversación, lista con activo/eliminar y contador.
+  - En móvil la columna se abre como panel superpuesto y se cierra al seleccionar.
+  - El chat se puede colapsar desde la cabecera/XP o el icono del topbar; se agregó asa de redimensionado (ratón/táctil/teclado) con ancho persistido en `ozyshield_chat_width` (380–960 px, por defecto 660 px).
+- Verificación producción:
+  - `GET /nodes` devuelve `agent_version=0.5.0` y Docker en `vm100`; `pve` mantiene inventario PVE.
+  - Consulta “¿Cómo está el servidor?” responde con métricas y Docker/PVE reales vía `deepseek-v4.1-flash`.
+  - Consulta “¿Cómo está el proyecto ozymem?” detalla los 4 contenedores y su estado.
+  - Playwright escritorio: historial visible, colapsable, ancho 660→724 px y guardado; 0 errores de consola.
+  - Playwright móvil `390x844`: columna oculta inicialmente, apertura superpuesta funciona, sin overflow y 0 errores.
+  - APK debug actualizada en `C:\Users\Lenovo\Desktop\OzyShield-debug.apk` (~32.3 MB).
+- Commit desplegado: `545ff1f` en `main` y `feat/hitl-remediation`.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
