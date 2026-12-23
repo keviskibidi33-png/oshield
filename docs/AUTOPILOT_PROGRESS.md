@@ -70,6 +70,26 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Repo local: `origin` = `Xangel0s/ozyshield`; rama actual `feat/hitl-remediation`; `geofal/main` (`keviskibidi33-png/oshield`) divergió 14 commits (junio 2026). `gh` autenticado con permisos admin sobre `keviskibidi33-png/oshield`.
 - Cambios locales sin commitear: ~70 archivos (avances HITL/AI/chat/planes/docker.stop/E2E base). Próximo paso: commit + estrategia de despliegue sin perder datos (DB producción vacía).
 
+## Hitos logrados (2026-12-23)
+- Producción re-desplegada vía Coolify app 65 desde rama `feat/hitl-remediation` (repo `keviskibidi33-png/oshield`), servidor y DB nuevos.
+- Producción accesible en LAN: `http://192.168.18.250:7823` (API `/v1` + dashboard web en `/`).
+- Migraciones goose 0001–0004 ejecutadas en PostgreSQL de producción.
+- Credenciales owner de producción reiniciadas; archivo local temporal: `C:\Users\Lenovo\AppData\Local\Temp\opencode\ozyshield_prod_credentials.txt` (no en repo).
+- API de tokens de nodo implementada (`POST /v1/nodes/{id}/token`), instalador remoto autenticado y artefactos (`/v1/agent/install.sh`, `/v1/agent/artifacts/{name}`).
+- Agente real `ozyagent 0.2.0` instalado y activo en `vm100` vía instalador remoto; `ozy-exec` instalado; allowlist local en `/etc/ozyshield/allowlist.yaml`.
+- `ozy-docker-proxy` corregido (se eliminó `read_only` incompatible con haproxy) y activo en `127.0.0.1:2375`.
+- Contenedor canario `ozy-canary` creado para E2E real.
+- Dispositivo E2E enrolado con TOTP + ECDSA P-256; llave pública fijada en `/etc/ozyshield/trusted_devices.d/` en VM100. Estado/llave privada temporal en `C:\Users\Lenovo\AppData\Local\Temp\opencode\ozyshield_e2e_state.json` (no en repo).
+- E2E reales completados contra producción:
+  - `docker.start` en `dry_run` (aprobación HITL firmada) → acción `completed`, incidente `resolved`.
+  - `docker.start` real en `enforce` → contenedor arrancó (`Running=true`), `exit_code=0`, incidente `resolved`.
+  - `docker.restart` real → contenedor reiniciado, `exit_code=0`, incidente `resolved` (detectado warning de flag deprecado `--time`, corregido a `-t`).
+  - `docker.stop` real → contenedor detenido (`Running=false`, estado `exited`), `exit_code=0`, incidente `resolved`.
+  - `docker.start` real de restauración → contenedor activo de nuevo.
+- Script E2E HITL base añadido en `scripts/e2e/hitl_flow.py` (login, TOTP, enrolamiento dispositivo, firma ECDSA, aprobación, polling de acción).
+- Pendiente de corregir/desplegar: heartbeat ahora reporta `mode` de allowlist (`dry_run`/`enforce`) en lugar de `docker`/`pve` (cambio local aún por commit/rebuild/deploy); flags de ejecución `-t` requieren redeploy de artefactos y reinstalar agente o actualizar binarios.
+- Pendiente de verificación: E2E UI navegador contra producción, APK debug/release, FCM completo, Proxmox/pve, Coolify funcional ampliado, autopilot persistente.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).

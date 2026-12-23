@@ -79,12 +79,16 @@ func (s *Sender) Run(ctx context.Context, interval time.Duration) {
 // SendOnce sends a single heartbeat request.
 func (s *Sender) SendOnce(ctx context.Context) error {
 	hash := ""
+	mode := s.mode
 	var allowlistJSON json.RawMessage
 	if s.allowlistPath != "" {
 		if raw, err := os.ReadFile(s.allowlistPath); err == nil {
 			sum := sha256.Sum256(raw)
 			hash = hex.EncodeToString(sum[:])
 			if parsed, parseErr := catalog.ParseAllowlist(raw); parseErr == nil {
+				if parsed.Mode != "" {
+					mode = parsed.Mode
+				}
 				if encoded, encErr := json.Marshal(parsed); encErr == nil {
 					allowlistJSON = encoded
 				}
@@ -96,7 +100,7 @@ func (s *Sender) SendOnce(ctx context.Context) error {
 		NodeID:        s.nodeID,
 		AgentVersion:  s.version,
 		UptimeSeconds: int64(time.Since(s.startedAt).Seconds()),
-		Mode:          s.mode,
+		Mode:          mode,
 		AllowlistHash: hash,
 		Allowlist:     allowlistJSON,
 	}

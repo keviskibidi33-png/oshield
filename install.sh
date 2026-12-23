@@ -56,13 +56,13 @@ esac
 
 # 1. Obtain binaries: local ./bin when present (offline), otherwise download from server.
 if [[ -f "./bin/ozyagent" && -f "./bin/ozy-exec" ]]; then
-  cp "./bin/ozyagent" "${TMP_DIR}/ozyagent-${ARCH}"
-  cp "./bin/ozy-exec" "${TMP_DIR}/ozy-exec-${ARCH}"
+  cp "./bin/ozyagent" "${TMP_DIR}/ozyagent-linux-${ARCH}"
+  cp "./bin/ozy-exec" "${TMP_DIR}/ozy-exec-linux-${ARCH}"
 else
-  fetch_artifact "ozyagent-linux-${ARCH}" "${TMP_DIR}/ozyagent-${ARCH}"
-  fetch_artifact "ozy-exec-linux-${ARCH}" "${TMP_DIR}/ozy-exec-${ARCH}"
+  fetch_artifact "ozyagent-linux-${ARCH}" "${TMP_DIR}/ozyagent-linux-${ARCH}"
+  fetch_artifact "ozy-exec-linux-${ARCH}" "${TMP_DIR}/ozy-exec-linux-${ARCH}"
   fetch_artifact "SHA256SUMS" "${TMP_DIR}/SHA256SUMS"
-  (cd "${TMP_DIR}" && grep -E " (ozyagent|ozy-exec)-linux-${ARCH}$" SHA256SUMS | sha256sum -c -)
+  (cd "${TMP_DIR}" && grep -E "(ozyagent|ozy-exec)-linux-${ARCH}$" SHA256SUMS | sha256sum -c -)
 fi
 
 # 2. Unprivileged agent user and protected directories.
@@ -73,8 +73,8 @@ fi
 usermod -aG adm ozyagent >/dev/null 2>&1 || true
 install -d -m 0755 /usr/local/bin /etc/ozyshield /etc/ozyshield/trusted_devices.d /var/lib/ozyshield /var/lib/ozyshield/artifacts
 chown ozyagent:ozyagent /var/lib/ozyshield
-install -m 0755 -o root -g root "${TMP_DIR}/ozyagent-${ARCH}" /usr/local/bin/ozyagent
-install -m 0755 -o root -g root "${TMP_DIR}/ozy-exec-${ARCH}" /usr/local/bin/ozy-exec
+install -m 0755 -o root -g root "${TMP_DIR}/ozyagent-linux-${ARCH}" /usr/local/bin/ozyagent
+install -m 0755 -o root -g root "${TMP_DIR}/ozy-exec-linux-${ARCH}" /usr/local/bin/ozy-exec
 
 # 3. Install allowlist (root-owned, dry_run by default).
 if [[ ! -f /etc/ozyshield/allowlist.yaml ]]; then
@@ -91,12 +91,15 @@ fi
 # 4. Read-only Docker socket proxy for docker-mode nodes.
 if [[ "${MODE}" == "docker" && -S /var/run/docker.sock ]] && command -v docker >/dev/null 2>&1; then
   if docker compose version >/dev/null 2>&1; then
-    if [[ -f "./deploy/vm100/docker-socket-proxy.yml" ]]; then
-      cp "./deploy/vm100/docker-socket-proxy.yml" "${TMP_DIR}/docker-socket-proxy.yml"
-    else
-      fetch_artifact "docker-socket-proxy.yml" "${TMP_DIR}/docker-socket-proxy.yml"
+    if ! docker inspect -f '{{.State.Running}}' ozy-docker-proxy 2>/dev/null | grep -qx true; then
+      if [[ -f "./deploy/vm100/docker-socket-proxy.yml" ]]; then
+        cp "./deploy/vm100/docker-socket-proxy.yml" "${TMP_DIR}/docker-socket-proxy.yml"
+      else
+        fetch_artifact "docker-socket-proxy.yml" "${TMP_DIR}/docker-socket-proxy.yml"
+      fi
+      docker rm -f ozy-docker-proxy >/dev/null 2>&1 || true
+      docker compose -p ozyshield-docker-proxy -f "${TMP_DIR}/docker-socket-proxy.yml" up -d >/dev/null 2>&1 || true
     fi
-    docker compose -f "${TMP_DIR}/docker-socket-proxy.yml" up -d >/dev/null 2>&1 || true
   fi
 fi
 

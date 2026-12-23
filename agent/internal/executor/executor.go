@@ -136,11 +136,11 @@ func (e *Executor) Execute(ctx context.Context, signed envelope.SignedEnvelope) 
 func (e *Executor) buildCommands(ctx context.Context, actionID string, params map[string]string) ([][]string, error) {
 	switch actionID {
 	case "docker.restart":
-		return [][]string{{"docker", "restart", "--time", "30", params["container"]}}, nil
+		return [][]string{{"docker", "restart", "-t", "30", params["container"]}}, nil
 	case "docker.start":
 		return [][]string{{"docker", "start", params["container"]}}, nil
 	case "docker.stop":
-		return [][]string{{"docker", "stop", "--time", "30", params["container"]}}, nil
+		return [][]string{{"docker", "stop", "-t", "30", params["container"]}}, nil
 	case "docker.image_prune":
 		return [][]string{
 			{"docker", "image", "prune", "-f", "--filter", "until=168h"},

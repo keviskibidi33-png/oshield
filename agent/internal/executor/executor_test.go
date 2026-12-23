@@ -50,7 +50,7 @@ func TestExecutorDryRunAndEnforce(t *testing.T) {
 	signed, _ := envelope.Sign(env, priv)
 
 	res, err := ex.Execute(context.Background(), signed)
-	if err != nil || !res.DryRun || !strings.Contains(res.Output, "docker restart --time 30 supabase-auth-1") {
+	if err != nil || !res.DryRun || !strings.Contains(res.Output, "docker restart -t 30 supabase-auth-1") {
 		t.Fatalf("unexpected dry_run result: %+v err=%v", res, err)
 	}
 
@@ -61,7 +61,7 @@ func TestExecutorDryRunAndEnforce(t *testing.T) {
 	}
 	signedStop, _ := envelope.Sign(envStop, priv)
 	resStop, err := ex.Execute(context.Background(), signedStop)
-	if err != nil || !resStop.DryRun || !strings.Contains(resStop.Output, "docker stop --time 30 supabase-auth-1") {
+	if err != nil || !resStop.DryRun || !strings.Contains(resStop.Output, "docker stop -t 30 supabase-auth-1") {
 		t.Fatalf("unexpected docker.stop dry_run result: %+v err=%v", resStop, err)
 	}
 
