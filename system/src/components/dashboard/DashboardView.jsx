@@ -3,26 +3,23 @@ import { useNavigate } from 'react-router-dom'
 import { usePolling } from '../../hooks/useApi'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
-import { AIIcon } from '../shared/AIIcon'
-import { SimulateIncidentMenu } from '../shared/SimulateIncidentMenu'
-import { Badge } from '../shared/Badge'
+import { Badge, incidentStatusVariant } from '../shared/Badge'
+import { sanitizeSensitiveText } from '../../lib/sanitize'
 
-const CLOSED_INCIDENT_STATUSES = new Set(['resolved', 'rejected', 'annulled'])
+const CLOSED_INCIDENT_STATUSES = new Set(['resolved', 'rejected', 'annulled', 'cancelled'])
 
 function isNodeOnline(lastSeen) {
   return Date.now() - new Date(lastSeen).getTime() < 90_000
 }
 
-function KpiCard({ icon, iconBg, iconColor, label, value, subtext, valueColor = 'text-on-surface' }) {
+function KpiCard({ icon, iconColor, label, value, subtext, valueColor = 'text-on-surface' }) {
   return (
-    <div className="tonal-card p-4 md:p-5 rounded-2xl flex flex-col justify-between gap-3">
+    <div className="dashboard-metric px-3 py-3 md:px-5 md:py-4 flex flex-col justify-between gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] md:text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
           {label}
         </span>
-        <div className={`w-9 h-9 rounded-xl ${iconBg} flex items-center justify-center flex-shrink-0`}>
-          <span className={`material-symbols-outlined text-[20px] ${iconColor}`}>{icon}</span>
-        </div>
+        <span className={`material-symbols-outlined flex-shrink-0 text-[20px] ${iconColor}`} aria-hidden="true">{icon}</span>
       </div>
       <div>
         <div className={`text-2xl md:text-3xl font-bold tracking-tight ${valueColor}`}>{value}</div>
@@ -32,21 +29,23 @@ function KpiCard({ icon, iconBg, iconColor, label, value, subtext, valueColor = 
   )
 }
 
-export function DashboardView({ onOpenChat }) {
+export function DashboardView() {
   const navigate = useNavigate()
   const { t, formatRelativeTime } = useI18n()
 
   const fetchNodes = useCallback(() => api.get('/nodes'), [])
   const fetchIncidents = useCallback(() => api.get('/incidents'), [])
   const { data: nodes, loading: loadingNodes, error: errorNodes, refetch: refetchNodes } = usePolling(fetchNodes, 5000)
-  const { data: incidents, loading: loadingInc, refetch: refetchInc } = usePolling(fetchIncidents, 5000)
+  const { data: incidents, loading: loadingInc, error: errorInc, refetch: refetchInc } = usePolling(fetchIncidents, 5000)
 
   const nodeList = nodes || []
   const incList = incidents || []
+  const nodesReady = Array.isArray(nodes)
+  const incidentsReady = Array.isArray(incidents)
   const onlineCount = nodeList.filter((n) => isNodeOnline(n.last_seen)).length
   const activeCount = incList.filter((i) => !CLOSED_INCIDENT_STATUSES.has(i.status)).length
   const resolvedCount = incList.filter((i) => i.status === 'resolved').length
-  const healthPct = nodeList.length > 0 ? Math.round((onlineCount / nodeList.length) * 100) : 100
+  const healthPct = nodeList.length > 0 ? Math.round((onlineCount / nodeList.length) * 100) : null
 
   if (loadingNodes && loadingInc && !nodes && !incidents) {
     return (
@@ -60,34 +59,16 @@ export function DashboardView({ onOpenChat }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">{t('dashboard.title')}</h1>
-          <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">{t('dashboard.subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <SimulateIncidentMenu />
-          {onOpenChat && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.innerWidth >= 768) onOpenChat()
-                else navigate('/assistant')
-              }}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary text-xs md:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:opacity-90 transition-opacity"
-            >
-              <AIIcon size={18} />
-              {t('dashboard.openAssistant')}
-            </button>
-          )}
-        </div>
+      <div>
+        <h1 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">{t('dashboard.title')}</h1>
+        <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">{t('dashboard.subtitle')}</p>
       </div>
 
-      {errorNodes && (
+      {(errorNodes || errorInc) && (
         <div className="p-4 rounded-xl bg-error-container/30 border border-error/40 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-error">
             <span className="material-symbols-outlined text-[18px]">cloud_off</span>
-            <span>{t('common.connectionError')}</span>
+            <span>{t('common.connectionError')}{errorNodes && errorInc ? '' : ` · ${errorNodes ? t('nodes.title') : t('logs.title')}`}</span>
           </div>
           <button type="button" onClick={() => { refetchNodes(); refetchInc() }} className="text-xs font-semibold text-primary hover:underline">
             {t('common.retry')}
@@ -96,54 +77,50 @@ export function DashboardView({ onOpenChat }) {
       )}
 
       {/* KPI Row */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 border-y border-outline-variant/80 bg-surface-container-low/35">
         <KpiCard
           icon="dns"
-          iconBg="bg-primary/15"
           iconColor="text-primary"
           label={t('dashboard.totalNodes')}
-          value={nodeList.length}
-          subtext={t('dashboard.nodesOnlineOf', { online: onlineCount, total: nodeList.length })}
+          value={nodesReady ? nodeList.length : '—'}
+          subtext={nodesReady ? t('dashboard.nodesOnlineOf', { online: onlineCount, total: nodeList.length }) : t('common.unknown')}
         />
         <KpiCard
           icon={activeCount > 0 ? 'warning' : 'verified_user'}
-          iconBg={activeCount > 0 ? 'bg-error-container/50' : 'bg-success-container/50'}
           iconColor={activeCount > 0 ? 'text-error' : 'text-success'}
           label={t('dashboard.activeIncidents')}
-          value={String(activeCount).padStart(2, '0')}
+          value={incidentsReady ? String(activeCount).padStart(2, '0') : '—'}
           valueColor={activeCount > 0 ? 'text-error' : 'text-success'}
-          subtext={activeCount > 0 ? t('dashboard.highPriorityCount', { count: activeCount }) : t('dashboard.allClear')}
+          subtext={!incidentsReady ? t('common.unknown') : activeCount > 0 ? t('dashboard.highPriorityCount', { count: activeCount }) : t('dashboard.allClear')}
         />
         <KpiCard
           icon="task_alt"
-          iconBg="bg-primary/15"
           iconColor="text-primary"
           label={t('dashboard.resolved')}
-          value={resolvedCount}
-          subtext={t('dashboard.resolvedRatio', { resolved: resolvedCount, total: incList.length })}
+          value={incidentsReady ? resolvedCount : '—'}
+          subtext={incidentsReady ? t('dashboard.resolvedRatio', { resolved: resolvedCount, total: incList.length }) : t('common.unknown')}
         />
         <KpiCard
           icon="monitor_heart"
-          iconBg={healthPct >= 80 ? 'bg-success-container/50' : 'bg-tertiary-container/50'}
-          iconColor={healthPct >= 80 ? 'text-success' : 'text-tertiary'}
+          iconColor={healthPct === null ? 'text-on-surface-variant' : healthPct >= 80 ? 'text-success' : 'text-tertiary'}
           label={t('dashboard.systemHealth')}
-          value={`${healthPct}%`}
-          valueColor={healthPct >= 80 ? 'text-success' : 'text-tertiary'}
-          subtext={t('dashboard.healthyNodes', { online: onlineCount })}
+          value={healthPct === null ? '—' : `${healthPct}%`}
+          valueColor={healthPct === null ? 'text-on-surface-variant' : healthPct >= 80 ? 'text-success' : 'text-tertiary'}
+          subtext={nodesReady ? t('dashboard.healthyNodes', { online: onlineCount }) : t('common.unknown')}
         />
       </section>
 
       {/* Main Content */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Live Fleet */}
-        <section className="lg:col-span-8 tonal-card rounded-2xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-outline-variant flex items-center justify-between">
+        <section className="lg:col-span-8 overflow-hidden border-y border-outline-variant/80">
+          <div className="px-1 py-4 border-b border-outline-variant/80 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <span className="material-symbols-outlined text-primary text-[20px]">hub</span>
               <h2 className="text-sm font-semibold text-on-surface">{t('dashboard.fleetTitle')}</h2>
             </div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-success-container/50 text-success">
-              <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-success">
+              <span className="w-1.5 h-1.5 rounded-full bg-success" />
               {t('dashboard.live')}
             </span>
           </div>
@@ -159,11 +136,11 @@ export function DashboardView({ onOpenChat }) {
                   const svcs = Object.values(n.services || {})
                   const activeSvc = svcs.filter((s) => s === 'active').length
                   return (
-                    <button
+                  <button
                       key={n.node_id}
                       type="button"
                       onClick={() => navigate(`/nodes/${n.node_id}`)}
-                      className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-surface-container-low transition-colors"
+                      className="data-row w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-surface-container-low transition-colors focus-visible:relative"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -200,8 +177,11 @@ export function DashboardView({ onOpenChat }) {
                       return (
                         <tr
                           key={n.node_id}
+                          tabIndex={0}
+                          aria-label={n.name || n.node_id}
                           onClick={() => navigate(`/nodes/${n.node_id}`)}
-                          className="hover:bg-surface-container-low cursor-pointer transition-colors"
+                          onKeyDown={(event) => { if (event.key === 'Enter') navigate(`/nodes/${n.node_id}`) }}
+                          className="data-row hover:bg-surface-container-low cursor-pointer transition-colors focus-visible:bg-surface-container-low"
                         >
                           <td className="py-3.5 px-5 font-mono font-medium text-on-surface">{n.name || n.node_id}</td>
                           <td className="py-3.5 px-4">
@@ -223,7 +203,7 @@ export function DashboardView({ onOpenChat }) {
             </>
           )}
 
-          <div className="px-5 py-3 border-t border-outline-variant bg-surface-container-low/40 flex justify-end">
+          <div className="px-1 py-3 border-t border-outline-variant/80 flex justify-end">
             <button
               type="button"
               onClick={() => navigate('/nodes')}
@@ -236,7 +216,7 @@ export function DashboardView({ onOpenChat }) {
         </section>
 
         {/* Security Pulse */}
-        <section className="lg:col-span-4 tonal-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+        <section className="lg:col-span-4 border-y border-outline-variant/80 py-4 pl-0 lg:pl-5 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-primary text-[20px]">security</span>
@@ -245,29 +225,31 @@ export function DashboardView({ onOpenChat }) {
             <span className="text-xs text-on-surface-variant">{t('dashboard.eventsCount', { count: incList.length })}</span>
           </div>
 
-          {incList.length === 0 ? (
+          {incList.length === 0 && incidentsReady ? (
             <div className="py-10 flex flex-col items-center text-center gap-2 text-on-surface-variant">
               <span className="material-symbols-outlined text-success text-[32px]">verified_user</span>
               <p className="text-xs">{t('dashboard.noEvents')}</p>
             </div>
-          ) : (
+          ) : incList.length > 0 ? (
             <div className="space-y-3">
               {incList.slice(0, 5).map((inc) => (
                 <button
                   key={inc.id}
                   type="button"
                   onClick={() => navigate(`/incidents/${inc.id}`)}
-                  className="w-full text-left p-3 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/60 transition-colors"
+                  className="data-row w-full text-left p-3 border-t border-outline-variant/65 hover:bg-surface-container-low transition-colors focus-visible:relative"
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <Badge variant={inc.status === 'resolved' ? 'resolved' : 'critical'}>{inc.status}</Badge>
+                    <Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge>
                     <span className="text-[11px] text-on-surface-variant">{formatRelativeTime(inc.timestamp)}</span>
                   </div>
                   <div className="text-xs font-mono text-on-surface truncate">{inc.node_id} · {inc.service}</div>
-                  <div className="text-[11px] text-on-surface-variant truncate mt-0.5">{inc.log_line}</div>
+                  <div className="text-[11px] text-on-surface-variant truncate mt-0.5">{sanitizeSensitiveText(inc.log_line)}</div>
                 </button>
               ))}
             </div>
+          ) : (
+            <div className="py-10 text-center text-xs text-on-surface-variant">{loadingInc ? t('common.loading') : t('common.unknown')}</div>
           )}
 
           <button
@@ -279,6 +261,13 @@ export function DashboardView({ onOpenChat }) {
           </button>
         </section>
       </div>
+      <figure className="overflow-hidden rounded-xl border border-outline-variant/55">
+        <img
+          src="/images/ozyshield-peruvian-andes-dawn.jpg"
+          alt={t('login.footerLandscapeAlt')}
+          className="h-20 w-full object-cover object-[center_35%] sm:h-24"
+        />
+      </figure>
     </div>
   )
 }

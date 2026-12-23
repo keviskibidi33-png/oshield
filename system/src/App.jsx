@@ -13,9 +13,11 @@ import { EnrollDeviceView } from './features/devices/EnrollDeviceView'
 import { ContingencyView } from './features/contingency/ContingencyView'
 import { AssistantView } from './features/chat/AssistantView'
 import { ChatDrawer } from './features/chat/ChatDrawer'
+import { ApprovalsView } from './features/approvals/ApprovalsView'
+import { AdminView } from './components/admin/AdminView'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { NotificationProvider } from './contexts/NotificationContext'
-import { checkServerHealth } from './lib/api'
+import { checkServerHealth, getApiBase } from './lib/api'
 import { initPushNotifications } from './lib/push'
 
 function ProtectedRoute({ children }) {
@@ -37,6 +39,7 @@ function AppShell() {
   const [chatContext, setChatContext] = useState(null)
 
   useEffect(() => {
+    if (!getApiBase()) return undefined
     let active = true
     checkServerHealth(4000).then((ok) => {
       if (active && !ok) setContingency(true)
@@ -79,14 +82,16 @@ function AppShell() {
       <Route path="/*" element={
         <ProtectedRoute>
           <div className="min-h-screen bg-background text-on-surface flex flex-col">
-            <TopNavBar onOpenChat={() => setChatOpen((v) => !v)} />
+            <TopNavBar onOpenChat={() => setChatOpen((v) => !v)} chatOpen={chatOpen} />
             <div className="flex-1 flex min-w-0 pt-14 md:pt-16 pb-20 md:pb-0 bg-background">
               <main className="flex-1 min-w-0">
                 <Routes>
-                  <Route path="/" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 min-h-full"><DashboardView onOpenChat={() => setChatOpen(true)} /></div>} />
+                  <Route path="/" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 min-h-full"><DashboardView /></div>} />
                   <Route path="/nodes" element={<NodesView />} />
                   <Route path="/nodes/:id" element={<NodesView />} />
                   <Route path="/logs" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><LogsView /></div>} />
+                  <Route path="/approvals" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><ApprovalsView /></div>} />
+                  <Route path="/admin" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><AdminView /></div>} />
                   <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><IncidentView onOpenChat={(ctx) => { setChatContext(ctx || null); setChatOpen(true) }} /></div>} />
                   <Route path="/assistant" element={<AssistantView />} />
                   <Route path="/devices/enroll" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><EnrollDeviceView /></div>} />

@@ -1,16 +1,24 @@
+export function incidentStatusVariant(status) {
+  if (status === 'resolved') return 'resolved'
+  if (status === 'acknowledged') return 'acknowledged'
+  if (status === 'awaiting_approval' || status === 'approved') return 'warning'
+  if (status === 'rejected' || status === 'annulled' || status === 'cancelled') return 'offline'
+  return 'critical'
+}
+
 export function Badge({ variant = 'default', children, className = '' }) {
   const variants = {
-    critical: 'bg-error-container/20 text-error border border-error/30',
-    warning: 'bg-tertiary/15 text-tertiary border border-tertiary/30',
-    ok: 'bg-primary/15 text-primary border border-primary/30',
-    acknowledged: 'bg-tertiary/15 text-tertiary border border-tertiary/30',
-    resolved: 'bg-primary/15 text-primary border border-primary/30',
-    offline: 'bg-surface-container-low text-on-surface-variant border border-outline-variant',
-    default: 'bg-surface-container text-on-surface-variant border border-outline-variant',
+    critical: 'text-error',
+    warning: 'text-tertiary',
+    ok: 'text-success',
+    acknowledged: 'text-secondary',
+    resolved: 'text-success',
+    offline: 'text-on-surface-variant',
+    default: 'text-on-surface-variant',
   }
 
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium uppercase tracking-wider ${variants[variant] || variants.default} ${className}`}>
+    <span className={`inline-flex items-center text-[11px] font-bold uppercase tracking-wider ${variants[variant] || variants.default} ${className}`}>
       {children}
     </span>
   )

@@ -1,39 +1,40 @@
 import { useI18n } from '../../contexts/I18nContext'
+import { sanitizeSensitiveText, sanitizeStructured } from '../../lib/sanitize'
 
 const STATUS_META = {
   approved: {
     labelKey: 'chat.agentStatusQueued',
     icon: 'schedule',
-    box: 'bg-tertiary-container/20 border-tertiary/30',
-    badge: 'bg-tertiary-container/40 text-tertiary',
+    accent: 'border-tertiary',
+    text: 'text-tertiary',
     iconClass: 'text-tertiary',
   },
   executing: {
     labelKey: 'chat.agentStatusExecuting',
     icon: 'progress_activity',
-    box: 'bg-primary/10 border-primary/30',
-    badge: 'bg-primary/15 text-primary',
+    accent: 'border-primary',
+    text: 'text-primary',
     iconClass: 'text-primary animate-spin',
   },
   completed: {
     labelKey: 'chat.agentStatusCompleted',
     icon: 'task_alt',
-    box: 'bg-success-container/20 border-success/30',
-    badge: 'bg-success-container/40 text-success',
+    accent: 'border-success',
+    text: 'text-success',
     iconClass: 'text-success',
   },
   failed: {
     labelKey: 'chat.agentStatusFailed',
     icon: 'error',
-    box: 'bg-error-container/20 border-error/30',
-    badge: 'bg-error-container/40 text-error',
+    accent: 'border-error',
+    text: 'text-error',
     iconClass: 'text-error',
   },
   cancelled: {
     labelKey: 'chat.agentStatusCancelled',
     icon: 'block',
-    box: 'bg-surface-container-low border-outline-variant',
-    badge: 'bg-surface-container text-on-surface-variant',
+    accent: 'border-outline-variant',
+    text: 'text-on-surface-variant',
     iconClass: 'text-on-surface-variant',
   },
 }
@@ -94,12 +95,12 @@ export function AgentActivityCard({ action, cancelling = false, onCancel }) {
   ]
 
   return (
-    <div className={`rounded-2xl border p-3.5 space-y-3 ${meta.box}`}>
+    <div className={`border-l-2 py-1 pl-3.5 space-y-3 ${meta.accent}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-surface-container-lowest/80 border border-outline-variant flex items-center justify-center flex-shrink-0">
+          <span className="mt-0.5 flex-shrink-0">
             <span className={`material-symbols-outlined text-[20px] ${meta.iconClass}`}>{meta.icon}</span>
-          </div>
+          </span>
           <div className="min-w-0">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant">
               {t('chat.agentActionLabel')}
@@ -112,28 +113,28 @@ export function AgentActivityCard({ action, cancelling = false, onCancel }) {
             </div>
           </div>
         </div>
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${meta.badge}`}>
+        <span className={`inline-flex items-center gap-1 text-[10px] font-bold flex-shrink-0 ${meta.text}`}>
           <span className={`material-symbols-outlined text-[13px] ${status === 'executing' ? 'animate-spin' : ''}`}>{meta.icon}</span>
           {t(meta.labelKey)}
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-[11px]">
-        <div className="p-2 rounded-xl bg-surface-container-lowest/70 border border-outline-variant/60 min-w-0">
-          <div className="text-on-surface-variant">{t('chat.agentIncidentLabel')}</div>
-          <div className="font-mono text-on-surface truncate mt-0.5">{action.incident_id || '—'}</div>
-        </div>
-        <div className="p-2 rounded-xl bg-surface-container-lowest/70 border border-outline-variant/60 min-w-0">
-          <div className="text-on-surface-variant">{t('nodes.mode')}</div>
-          <div className="font-mono text-on-surface truncate mt-0.5">{modeLabel}</div>
-        </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 border-y border-outline-variant/50 py-2 text-[11px]">
+        <span className="min-w-0">
+          <span className="text-on-surface-variant">{t('chat.agentIncidentLabel')}: </span>
+          <span className="font-mono text-on-surface break-all">{action.incident_id || '—'}</span>
+        </span>
+        <span className="min-w-0">
+          <span className="text-on-surface-variant">{t('nodes.mode')}: </span>
+          <span className="font-mono text-on-surface">{modeLabel}</span>
+        </span>
       </div>
 
       {paramKeys.length > 0 && (
         <div className="space-y-1">
           <div className="text-[10px] font-semibold uppercase text-on-surface-variant">{t('chat.agentParams')}</div>
-          <pre className="p-2 rounded-xl bg-surface-container-lowest/80 border border-outline-variant font-mono text-[10px] text-on-surface overflow-x-auto">
-            {JSON.stringify(params, null, 2)}
+          <pre className="border-l border-outline-variant/60 py-1 pl-3 font-mono text-[10px] text-on-surface overflow-x-auto">
+            {sanitizeStructured(params)}
           </pre>
         </div>
       )}
@@ -152,14 +153,14 @@ export function AgentActivityCard({ action, cancelling = false, onCancel }) {
       </ol>
 
       {status === 'approved' && (
-        <div className="flex items-center gap-2 text-[11px] text-tertiary bg-surface-container-lowest/70 border border-tertiary/20 rounded-xl px-2.5 py-2">
-          <span className="material-symbols-outlined text-[15px] animate-pulse">hourglass_top</span>
+        <div className="flex items-center gap-2 text-[11px] font-semibold text-tertiary">
+          <span className="material-symbols-outlined text-[15px]">hourglass_top</span>
           {t('chat.agentWaitingAgent')}
         </div>
       )}
 
       {status === 'executing' && (
-        <div className="flex items-center gap-2 text-[11px] text-primary bg-surface-container-lowest/70 border border-primary/20 rounded-xl px-2.5 py-2">
+        <div className="flex items-center gap-2 text-[11px] font-semibold text-primary">
           <span className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
           {t('chat.agentExecutingDetail')}
         </div>
@@ -175,11 +176,11 @@ export function AgentActivityCard({ action, cancelling = false, onCancel }) {
       {action.output && (
         <div className="space-y-1">
           <div className="text-[10px] font-semibold uppercase text-on-surface-variant">{t('chat.agentOutput')}</div>
-          <pre className="p-2 rounded-xl bg-surface-container-lowest/80 border border-outline-variant font-mono text-[10px] text-on-surface max-h-40 overflow-auto whitespace-pre-wrap break-words">
-            {action.output}
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words border-l border-outline-variant/60 py-1 pl-3 font-mono text-[10px] text-on-surface">
+            {sanitizeSensitiveText(action.output)}
           </pre>
           {action.exit_code !== undefined && action.exit_code !== null && (
-            <span className={`inline-block text-[10px] font-mono px-2 py-0.5 rounded-full ${action.exit_code === 0 ? 'bg-success-container/40 text-success' : 'bg-error-container/40 text-error'}`}>
+            <span className={`inline-block text-[10px] font-mono font-bold ${action.exit_code === 0 ? 'text-success' : 'text-error'}`}>
               {t('chat.agentExitCode', { code: action.exit_code })}
             </span>
           )}

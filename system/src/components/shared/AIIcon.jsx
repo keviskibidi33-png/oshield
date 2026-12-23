@@ -10,13 +10,26 @@ export function AIIcon({ className = '', size = 18, 'aria-hidden': ariaHidden = 
       aria-hidden={ariaHidden}
     >
       <path
-        d="M12 2.5L14.3 8.2L20 10.5L14.3 12.8L12 18.5L9.7 12.8L4 10.5L9.7 8.2L12 2.5Z"
+        d="M12 2.75L19.25 6.6V12c0 4.35-2.7 7.28-7.25 9.25C7.45 19.28 4.75 16.35 4.75 12V6.6L12 2.75Z"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.65"
         strokeLinejoin="round"
       />
       <path
-        d="M18.5 16L19.4 18.1L21.5 19L19.4 19.9L18.5 22L17.6 19.9L15.5 19L17.6 18.1L18.5 16Z"
+        d="M8 10.25H10.2L12 12L13.8 10.25H16M12 12V15.75M12 15.75H9.5M12 15.75H14.5"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="8" cy="10.25" r="1" fill="currentColor" />
+      <circle cx="16" cy="10.25" r="1" fill="currentColor" />
+      <circle cx="9.5" cy="15.75" r="1" fill="currentColor" />
+      <circle cx="14.5" cy="15.75" r="1" fill="currentColor" />
+      <circle
+        cx="12"
+        cy="12"
+        r="1.25"
         fill="currentColor"
       />
     </svg>

@@ -109,9 +109,9 @@ export function EnrollDeviceView() {
   const qrValue = enrollInfo?.enroll_token ? JSON.stringify({ enroll_token: enrollInfo.enroll_token }) : ''
 
   return (
-    <div className="max-w-xl mx-auto p-4 md:p-6 space-y-4">
+    <div className="enroll-view max-w-xl mx-auto p-4 md:p-6 space-y-4">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center">
+        <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
           <span className="material-symbols-outlined text-primary">phonelink_lock</span>
         </div>
         <div>
@@ -121,7 +121,7 @@ export function EnrollDeviceView() {
       </div>
 
       {!user?.totp_enabled && (
-        <div className="p-4 rounded-2xl bg-tertiary-container/30 border border-tertiary/40 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div role="status" className="border-y border-tertiary/35 bg-tertiary-container/15 px-3 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="flex items-center gap-2 text-xs text-on-surface flex-1">
             <span className="material-symbols-outlined text-tertiary text-[20px]">shield</span>
             <span>{t('enroll.totpRequiredHint')}</span>
@@ -159,7 +159,7 @@ export function EnrollDeviceView() {
       </div>
 
       {enrollInfo?.enroll_token && (
-        <section className="tonal-card p-5 rounded-2xl space-y-4">
+        <section className="tonal-card p-4 md:p-5 rounded-2xl space-y-4">
           <div className="text-xs font-semibold uppercase text-primary">{t('enroll.tokenLabel')}</div>
           <div className="flex flex-col sm:flex-row items-center gap-4">
             <QRCode value={qrValue} size={180} label={t('enroll.qrLabel')} />
@@ -186,14 +186,14 @@ export function EnrollDeviceView() {
         </section>
       )}
 
-      <form onSubmit={handleEnroll} className="tonal-card p-5 rounded-2xl space-y-3">
+      <form onSubmit={handleEnroll} className="space-y-3 border-t border-outline-variant/80 py-5">
         <input
           type="text"
           value={deviceName}
           onChange={(e) => setDeviceName(e.target.value)}
           aria-label={t('enroll.deviceName')}
           placeholder={t('enroll.deviceName')}
-          className="w-full px-3 py-2.5 rounded-lg bg-background border border-outline-variant text-on-surface text-sm"
+          className="min-h-[46px] w-full px-3.5 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-sm"
           required
         />
         <input
@@ -202,7 +202,7 @@ export function EnrollDeviceView() {
           onChange={(e) => setEnrollToken(e.target.value)}
           aria-label={t('enroll.tokenPlaceholder')}
           placeholder={t('enroll.tokenPlaceholder')}
-          className="w-full px-3 py-2.5 rounded-lg bg-background border border-outline-variant text-on-surface font-mono text-sm"
+          className="min-h-[46px] w-full px-3.5 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface font-mono text-sm"
           required
         />
         <input
@@ -214,11 +214,11 @@ export function EnrollDeviceView() {
           onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
           aria-label={t('enroll.totpPlaceholder')}
           placeholder={t('enroll.totpPlaceholder')}
-          className="w-full px-3 py-2.5 rounded-lg bg-background border border-outline-variant text-on-surface font-mono text-sm"
+          className="min-h-[46px] w-full px-3.5 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface font-mono text-sm"
           required
         />
-        {error && <p className="text-xs text-error">{error}</p>}
-        {status && <p className="text-xs text-success">{status}</p>}
+        {error && <p role="alert" className="text-xs text-error">{error}</p>}
+        {status && <p role="status" aria-live="polite" className="text-xs text-success">{status}</p>}
         <button
           type="submit"
           disabled={busy}

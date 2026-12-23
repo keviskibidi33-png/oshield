@@ -6,7 +6,7 @@ import { useI18n } from '../../contexts/I18nContext'
 import { useNotifications } from '../../contexts/NotificationContext'
 import { AIIcon } from '../shared/AIIcon'
 
-export function TopNavBar({ onOpenChat }) {
+export function TopNavBar({ onOpenChat, chatOpen = false }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { user, logout, isOwner } = useAuth()
@@ -32,6 +32,8 @@ export function TopNavBar({ onOpenChat }) {
     { path: '/', label: t('nav.dashboard'), icon: 'dashboard' },
     { path: '/nodes', label: t('nav.nodes'), icon: 'dns' },
     { path: '/logs', label: t('nav.logs'), icon: 'warning' },
+    { path: '/approvals', label: t('nav.approvals'), icon: 'verified_user' },
+    { path: '/teams', label: t('nav.teams'), icon: 'groups' },
     { path: '/settings', label: t('nav.settings'), icon: 'settings' },
   ]
 
@@ -41,13 +43,13 @@ export function TopNavBar({ onOpenChat }) {
   }
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 h-14 md:h-16 bg-surface-container-lowest/95 backdrop-blur-md border-b border-outline-variant px-4 md:px-8 flex items-center justify-between pt-[env(safe-area-inset-top)]">
-      <div className="flex items-center gap-6">
+    <header className="fixed top-0 left-0 right-0 z-40 h-14 md:h-16 border-b border-outline-variant/75 bg-background/90 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl md:px-7 flex items-center justify-between">
+      <div className="flex min-w-0 items-center gap-4 xl:gap-8">
         <Link to="/" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center">
-            <span className="material-symbols-outlined text-primary text-[18px]" style={{ fontVariationSettings: "'FILL' 1" }}>shield</span>
+          <div className="grid h-8 w-8 place-items-center rounded-[10px] border border-primary/20 bg-primary/10">
+            <span className="material-symbols-outlined text-[18px] text-primary" style={{ fontVariationSettings: "'FILL' 1" }}>shield</span>
           </div>
-          <span className="font-bold text-base tracking-tight text-on-surface">OzyShield</span>
+          <span className="font-display text-[15px] font-bold tracking-tight text-on-surface">OzyShield</span>
         </Link>
 
         <nav className="hidden md:flex items-center gap-1">
@@ -57,18 +59,15 @@ export function TopNavBar({ onOpenChat }) {
               <Link
                 key={item.path}
                 to={item.path}
-                className={`px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
+                aria-label={item.label}
+                className={`relative px-2.5 py-2 rounded-lg text-[12px] font-semibold flex items-center gap-1.5 transition-colors ${
                   active
-                    ? 'bg-primary/15 text-primary'
-                    : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                    ? 'text-primary after:absolute after:inset-x-2 after:-bottom-[17px] after:h-[2px] after:rounded-full after:bg-primary'
+                    : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container/70'
                 }`}
               >
-                {item.icon === 'ai' ? (
-                  <AIIcon size={18} />
-                ) : (
-                  <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
-                )}
-                {item.label}
+                <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                <span className="hidden lg:inline">{item.label}</span>
               </Link>
             )
           })}
@@ -80,10 +79,12 @@ export function TopNavBar({ onOpenChat }) {
           <button
             type="button"
             onClick={onOpenChat}
-            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 text-primary border border-primary/30 text-xs font-semibold hover:bg-primary/20 transition-colors"
+            aria-label={t('nav.assistant')}
+            aria-expanded={chatOpen}
+            title={t('nav.assistant')}
+            className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-lg text-primary hover:bg-primary/10 transition-colors"
           >
-            <AIIcon size={16} />
-            {t('nav.assistant')}
+            <AIIcon size={19} />
           </button>
         )}
 
@@ -92,7 +93,7 @@ export function TopNavBar({ onOpenChat }) {
           type="button"
           onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
           aria-label={t('nav.language')}
-          className="min-w-[40px] min-h-[40px] px-2 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container border border-outline-variant/60 transition-colors"
+          className="min-w-[42px] min-h-[42px] px-2 rounded-lg text-xs font-bold tracking-wide text-on-surface-variant hover:text-on-surface hover:bg-surface-container border border-outline-variant/70 transition-colors"
         >
           {lang.toUpperCase()}
         </button>
@@ -186,6 +187,24 @@ export function TopNavBar({ onOpenChat }) {
               </div>
 
               <div className="pt-1 border-t border-outline-variant space-y-1">
+                <button
+                  type="button"
+                  onClick={() => { setShowUser(false); navigate('/teams') }}
+                  className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container flex items-center gap-2"
+                >
+                  <span className="material-symbols-outlined text-[16px]">groups</span>
+                  {t('nav.teams')}
+                </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowUser(false); navigate('/admin') }}
+                    className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container flex items-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">manage_accounts</span>
+                    {t('nav.admin')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => { setShowUser(false); navigate('/devices/enroll') }}

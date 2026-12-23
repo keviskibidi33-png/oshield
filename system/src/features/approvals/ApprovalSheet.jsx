@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api } from '../../lib/api'
 import { buildSignedApproval } from '../../lib/deviceKey'
 import { useI18n } from '../../contexts/I18nContext'
+import { sanitizeStructured } from '../../lib/sanitize'
 
 const HIGH_RISK_ACTIONS = new Set(['systemd.restart', 'vm.start', 'vm.reboot'])
-const CLOSED_STATUSES = new Set(['resolved', 'annulled', 'rejected'])
+const CLOSED_STATUSES = new Set(['resolved', 'annulled', 'rejected', 'cancelled'])
 
 export function ApprovalSheet({ incident, onCompleted }) {
   const { t } = useI18n()
+  const totpInputId = useId()
   const [totpCode, setTotpCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -16,7 +18,7 @@ export function ApprovalSheet({ incident, onCompleted }) {
   const actionId = incident?.proposed_action
   if (!actionId || incident?.manual_only) {
     return (
-      <div className="tonal-card p-4 rounded-xl flex items-center gap-3">
+      <div className="flex items-center gap-3 border-l-2 border-outline-variant/80 py-2 pl-3">
         <span className="material-symbols-outlined text-on-surface-variant">fact_check</span>
         <p className="text-sm text-on-surface-variant">{t('approval.manualOnly')}</p>
       </div>
@@ -28,7 +30,7 @@ export function ApprovalSheet({ incident, onCompleted }) {
   const closed = CLOSED_STATUSES.has(incident?.status)
   if (lockedByAttempts || closed) {
     return (
-      <div className="tonal-card p-4 rounded-xl flex items-center gap-3">
+      <div role="status" className="flex items-center gap-3 border-l-2 border-outline-variant/80 py-2 pl-3">
         <span className="material-symbols-outlined text-on-surface-variant">
           {lockedByAttempts ? 'lock' : 'task_alt'}
         </span>
@@ -41,7 +43,7 @@ export function ApprovalSheet({ incident, onCompleted }) {
 
   if (incident?.status === 'approved' || incident?.status === 'executing') {
     return (
-      <div className="tonal-card p-4 rounded-xl flex items-center gap-3">
+      <div role="status" className="flex items-center gap-3 border-l-2 border-primary/50 py-2 pl-3">
         <span className="material-symbols-outlined text-primary">hourglass_top</span>
         <p className="text-sm text-on-surface-variant">{t('approval.pendingExecution')}</p>
       </div>
@@ -98,35 +100,36 @@ export function ApprovalSheet({ incident, onCompleted }) {
   }
 
   return (
-    <div className="glass-card p-5 rounded-2xl border border-primary/30 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center">
-            <span className="material-symbols-outlined text-primary text-[20px]">verified_user</span>
-          </div>
-          <div>
-            <span className="text-[11px] uppercase tracking-wider text-primary font-semibold block">
+    <div className="approval-sheet space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/75 pb-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">verified_user</span>
+          <div className="min-w-0">
+            <span className="text-[10px] uppercase tracking-[.14em] text-primary font-semibold block">
               {t('approval.proposedAction')}
             </span>
-            <h3 className="text-base md:text-lg font-mono font-bold text-on-surface">{actionId}</h3>
+            <h3 className="truncate text-base font-mono font-bold text-on-surface md:text-lg">{actionId}</h3>
           </div>
         </div>
-        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${requiresTotp ? 'bg-error-container/40 text-error' : 'bg-tertiary-container/40 text-tertiary'}`}>
+        <span className={`text-xs font-bold ${requiresTotp ? 'text-error' : 'text-tertiary'}`}>
           {requiresTotp ? t('approval.riskHigh') : t('approval.riskMedium')}
         </span>
       </div>
 
-      <div className="bg-surface-container-low border border-outline-variant rounded-lg p-3 font-mono text-xs text-on-surface overflow-x-auto">
-        {JSON.stringify(incident.proposed_params || {}, null, 2)}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-semibold uppercase tracking-[.14em] text-on-surface-variant">{t('incident.planParams')}</div>
+        <pre className="overflow-x-auto border-y border-outline-variant/65 py-2.5 font-mono text-xs leading-5 text-on-surface">
+          {sanitizeStructured(incident.proposed_params || {})}
+        </pre>
       </div>
 
       {requiresTotp && (
         <div>
-          <label className="block text-xs text-on-surface-variant mb-1" htmlFor="totp-input">
+          <label className="block text-xs text-on-surface-variant mb-1" htmlFor={totpInputId}>
             {t('approval.totpLabel')}
           </label>
           <input
-            id="totp-input"
+            id={totpInputId}
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -139,8 +142,8 @@ export function ApprovalSheet({ incident, onCompleted }) {
         </div>
       )}
 
-      {error && <p className="text-xs text-error font-medium">{error}</p>}
-      {statusMsg && <p className="text-xs text-success font-medium">{statusMsg}</p>}
+      {error && <p role="alert" className="text-xs text-error font-medium">{error}</p>}
+      {statusMsg && <p role="status" aria-live="polite" className="text-xs text-success font-medium">{statusMsg}</p>}
 
       <div className="flex gap-3 pt-1">
         <button

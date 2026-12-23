@@ -2,13 +2,23 @@ import { useEffect } from 'react'
 
 export function Modal({ open, onClose, title, children }) {
   useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden'
-    } else {
+    if (!open) {
       document.body.style.overflow = ''
+      return undefined
     }
-    return () => { document.body.style.overflow = '' }
-  }, [open])
+    document.body.style.overflow = 'hidden'
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      onClose?.()
+    }
+    document.addEventListener('keydown', closeOnEscape, true)
+    return () => {
+      document.body.style.overflow = ''
+      document.removeEventListener('keydown', closeOnEscape, true)
+    }
+  }, [open, onClose])
 
   if (!open) return null
 

@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { usePolling } from '../../hooks/useApi'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
-import { Badge } from '../shared/Badge'
-import { SimulateIncidentMenu } from '../shared/SimulateIncidentMenu'
+import { Badge, incidentStatusVariant } from '../shared/Badge'
+import { sanitizeSensitiveText } from '../../lib/sanitize'
 
 const CLOSED_STATUSES = new Set(['resolved', 'rejected', 'annulled'])
 
@@ -15,9 +15,10 @@ export function LogsView() {
   const [filter, setFilter] = useState('all')
 
   const fetchIncidents = useCallback(() => api.get('/incidents'), [])
-  const { data: incidents, loading } = usePolling(fetchIncidents, 5000)
+  const { data: incidents, loading, error, refetch } = usePolling(fetchIncidents, 5000)
 
   const list = incidents || []
+  const incidentsReady = Array.isArray(incidents)
   const criticalCount = list.filter((i) => !CLOSED_STATUSES.has(i.status)).length
   const resolvedCount = list.filter((i) => i.status === 'resolved').length
 
@@ -38,7 +39,7 @@ export function LogsView() {
   function exportCSV() {
     const header = 'id,node_id,service,status,timestamp,log_line\n'
     const rows = filtered.map((i) =>
-      [i.id, i.node_id, i.service, i.status, i.timestamp, `"${(i.log_line || '').replace(/"/g, '""')}"`].join(',')
+      [i.id, i.node_id, i.service, i.status, i.timestamp, `"${sanitizeSensitiveText(i.log_line).replace(/"/g, '""')}"`].join(',')
     ).join('\n')
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -57,7 +58,6 @@ export function LogsView() {
           <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">{t('logs.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SimulateIncidentMenu />
           <button
             type="button"
             onClick={exportCSV}
@@ -69,28 +69,35 @@ export function LogsView() {
         </div>
       </div>
 
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-error/40 bg-error-container/40 px-4 py-3 text-sm text-on-error-container">
+          <span>{t('common.connectionError')}</span>
+          <button type="button" onClick={refetch} className="font-semibold underline underline-offset-2">{t('common.retry')}</button>
+        </div>
+      )}
+
       {/* Real KPI Summary */}
-      <div className="grid grid-cols-3 gap-3 md:gap-4">
-        <div className="tonal-card p-4 rounded-2xl flex items-center justify-between gap-2">
+      <div className="logs-metrics grid grid-cols-3 border-y border-outline-variant/80 bg-surface-container-low/35">
+        <div className="dashboard-metric p-3 md:p-4 flex items-center justify-between gap-2">
           <div>
             <div className="text-[11px] uppercase text-on-surface-variant font-semibold">{t('logs.totalInFeed')}</div>
-            <div className="text-xl md:text-2xl font-bold text-on-surface mt-1">{list.length}</div>
+            <div className="text-xl md:text-2xl font-bold text-on-surface mt-1">{incidentsReady ? list.length : '—'}</div>
           </div>
           <span className="material-symbols-outlined text-primary text-[24px]">list_alt</span>
         </div>
-        <div className="tonal-card p-4 rounded-2xl flex items-center justify-between gap-2">
+        <div className="dashboard-metric p-3 md:p-4 flex items-center justify-between gap-2">
           <div>
             <div className="text-[11px] uppercase text-on-surface-variant font-semibold">{t('logs.criticalActive')}</div>
-            <div className={`text-xl md:text-2xl font-bold mt-1 ${criticalCount > 0 ? 'text-error' : 'text-success'}`}>{criticalCount}</div>
+            <div className={`text-xl md:text-2xl font-bold mt-1 ${criticalCount > 0 ? 'text-error' : 'text-success'}`}>{incidentsReady ? criticalCount : '—'}</div>
           </div>
           <span className={`material-symbols-outlined text-[24px] ${criticalCount > 0 ? 'text-error' : 'text-success'}`}>
             {criticalCount > 0 ? 'warning' : 'verified_user'}
           </span>
         </div>
-        <div className="tonal-card p-4 rounded-2xl flex items-center justify-between gap-2">
+        <div className="dashboard-metric p-3 md:p-4 flex items-center justify-between gap-2">
           <div>
             <div className="text-[11px] uppercase text-on-surface-variant font-semibold">{t('logs.resolvedCount')}</div>
-            <div className="text-xl md:text-2xl font-bold text-primary mt-1">{resolvedCount}</div>
+            <div className="text-xl md:text-2xl font-bold text-primary mt-1">{incidentsReady ? resolvedCount : '—'}</div>
           </div>
           <span className="material-symbols-outlined text-primary text-[24px]">task_alt</span>
         </div>
@@ -104,6 +111,7 @@ export function LogsView() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label={t('logs.searchPlaceholder')}
             placeholder={t('logs.searchPlaceholder')}
             className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface outline-none focus:border-primary"
           />
@@ -131,24 +139,28 @@ export function LogsView() {
       </div>
 
       {loading && !incidents ? (
-        <div className="p-8 text-center text-xs text-on-surface-variant">{t('common.loading')}</div>
+        <div className="space-y-3" aria-label={t('common.loading')}>
+          {[0, 1, 2].map((item) => <div key={item} className="h-20 animate-pulse rounded-xl border border-outline-variant bg-surface-container-low" />)}
+        </div>
+      ) : !incidentsReady ? (
+        <div className="tonal-card p-8 rounded-2xl text-center text-xs text-on-surface-variant">{t('common.connectionError')}</div>
       ) : filtered.length === 0 ? (
         <div className="tonal-card p-8 rounded-2xl text-center text-xs text-on-surface-variant">{t('logs.noIncidents')}</div>
       ) : (
-        <div className="tonal-card rounded-2xl overflow-hidden">
-          <div className="md:hidden divide-y divide-outline-variant">
+        <div className="overflow-hidden border-y border-outline-variant/80">
+          <div className="md:hidden divide-y divide-outline-variant/80">
             {filtered.map((inc) => (
               <button
                 key={inc.id}
                 type="button"
                 onClick={() => navigate(`/incidents/${inc.id}`)}
-                className="w-full text-left p-4 space-y-1.5"
+                 className="data-row w-full text-left p-4 space-y-1.5 hover:bg-surface-container-low"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Badge variant={inc.status === 'resolved' ? 'resolved' : 'critical'}>{inc.status}</Badge>
+                  <Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge>
                   <span className="text-[11px] text-on-surface-variant">{formatRelativeTime(inc.timestamp)}</span>
                 </div>
-                <div className="text-xs font-mono text-on-surface line-clamp-2">{inc.log_line}</div>
+                <div className="text-xs font-mono text-on-surface line-clamp-2">{sanitizeSensitiveText(inc.log_line)}</div>
                 <div className="text-[11px] text-on-surface-variant">{inc.node_id} · {inc.service}</div>
               </button>
             ))}
@@ -169,13 +181,16 @@ export function LogsView() {
                 {filtered.map((inc) => (
                   <tr
                     key={inc.id}
+                    tabIndex={0}
+                    aria-label={inc.id}
                     onClick={() => navigate(`/incidents/${inc.id}`)}
-                    className="hover:bg-surface-container-low cursor-pointer transition-colors"
+                    onKeyDown={(event) => { if (event.key === 'Enter') navigate(`/incidents/${inc.id}`) }}
+                    className="data-row hover:bg-surface-container-low cursor-pointer transition-colors focus-visible:bg-surface-container-low"
                   >
-                    <td className="py-3.5 px-5"><Badge variant={inc.status === 'resolved' ? 'resolved' : 'critical'}>{inc.status}</Badge></td>
+                    <td className="py-3.5 px-5"><Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge></td>
                     <td className="py-3.5 px-4 font-mono text-xs text-on-surface">{inc.node_id}</td>
                     <td className="py-3.5 px-4 text-xs text-on-surface-variant">{inc.service}</td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-on-surface max-w-md truncate">{inc.log_line}</td>
+                    <td className="py-3.5 px-4 font-mono text-xs text-on-surface max-w-md truncate">{sanitizeSensitiveText(inc.log_line)}</td>
                     <td className="py-3.5 px-5 text-right text-xs text-on-surface-variant">{formatRelativeTime(inc.timestamp)}</td>
                   </tr>
                 ))}

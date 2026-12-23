@@ -62,7 +62,7 @@ export function NotificationProvider({ children }) {
         n.close()
       }
     } catch (e) {
-      console.warn('Desktop notification failed:', e)
+      console.warn('Desktop notification failed')
     }
   }, [permission])
 

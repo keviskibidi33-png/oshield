@@ -8,6 +8,7 @@ import { AIIcon } from '../shared/AIIcon'
 import { Modal } from '../shared/Modal'
 import { ApprovalSheet } from '../../features/approvals/ApprovalSheet'
 import { Badge } from '../shared/Badge'
+import { sanitizeSensitiveText } from '../../lib/sanitize'
 
 export function IncidentView({ onOpenChat }) {
   const { id: incidentId } = useParams()
@@ -19,7 +20,6 @@ export function IncidentView({ onOpenChat }) {
   const [rediagnosing, setRediagnosing] = useState(false)
   const [rediagnoseErr, setRediagnoseErr] = useState('')
   const [rediagnoseMsg, setRediagnoseMsg] = useState('')
-  const [showPlanDetails, setShowPlanDetails] = useState(false)
   const [planModalIncident, setPlanModalIncident] = useState(null)
   const [checkedSteps, setCheckedSteps] = useState({})
   const [copiedLog, setCopiedLog] = useState(false)
@@ -60,20 +60,21 @@ export function IncidentView({ onOpenChat }) {
       await refetch()
       setRediagnoseMsg(t('incident.rediagnoseSuccess'))
       const fresh = res?.incident || null
+      if (!applyAfter) {
+        setTimeout(revealPlan, 50)
+      }
       if (applyAfter && fresh) {
         const freshHasPlan = Array.isArray(fresh.plan) && fresh.plan.length > 0
         const freshHasAction = Boolean(fresh.proposed_action && !fresh.manual_only)
         if (freshHasPlan && !freshHasAction) {
           openManualPlanModal(fresh)
         } else if (freshHasAction) {
-          setShowPlanDetails(true)
           setTimeout(() => {
             approvalRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
             approvalRef.current?.focus?.()
           }, 50)
         } else {
-          setShowPlanDetails(true)
-          setTimeout(() => planRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50)
+          setTimeout(revealPlan, 50)
         }
       }
       return res
@@ -91,6 +92,11 @@ export function IncidentView({ onOpenChat }) {
     steps.forEach((_, idx) => { initial[idx] = false })
     setCheckedSteps(initial)
     setPlanModalIncident(target)
+  }
+
+  function revealPlan() {
+    if (planRef.current?.tagName === 'DETAILS') planRef.current.open = true
+    planRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
   }
 
   function openGuidedChat(target = incident) {
@@ -144,7 +150,7 @@ export function IncidentView({ onOpenChat }) {
   }
 
   async function copySanitizedLog() {
-    const ok = await copyToClipboard(incident.log_line || '')
+    const ok = await copyToClipboard(sanitizeSensitiveText(incident.log_line))
     if (ok) {
       setCopiedLog(true)
       setTimeout(() => setCopiedLog(false), 2000)
@@ -176,7 +182,7 @@ export function IncidentView({ onOpenChat }) {
           : incident.status === 'approved' || incident.status === 'awaiting_approval'
             ? 'warning'
             : 'critical'
-  const isClosedIncident = ['resolved', 'rejected', 'annulled'].includes(incident.status)
+  const isClosedIncident = ['resolved', 'rejected', 'annulled', 'cancelled'].includes(incident.status)
   const planSteps = Array.isArray(incident.plan) ? incident.plan : []
   const hasPlan = planSteps.length > 0
   const hasExecutableAction = Boolean(incident.proposed_action && !incident.manual_only)
@@ -189,21 +195,20 @@ export function IncidentView({ onOpenChat }) {
       setStatusErr(t('incident.closedNoApply'))
       return
     }
-    if (!hasPlan) {
-      await runRediagnose({ applyAfter: true })
-      return
-    }
     if (hasExecutableAction) {
-      setShowPlanDetails(true)
       approvalRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
       approvalRef.current?.focus?.()
+      return
+    }
+    if (!hasPlan) {
+      await runRediagnose({ applyAfter: true })
       return
     }
     openManualPlanModal(incident)
   }
 
   return (
-    <div className="space-y-5 pb-12">
+    <div className="incident-view space-y-5 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
@@ -261,61 +266,36 @@ export function IncidentView({ onOpenChat }) {
         <p className="text-xs text-success bg-success/10 border border-success/30 rounded-xl px-3 py-2">{statusMsg}</p>
       )}
 
-      {/* HITL Approval Sheet */}
-      <div ref={approvalRef} tabIndex={-1} className="focus:outline-none">
-        <ApprovalSheet incident={incident} onCompleted={handleApprovalCompleted} />
-      </div>
-
-      {/* 4 Summary Cards with Icons */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-        <div className="tonal-card p-4 rounded-2xl flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center flex-shrink-0">
-            <span className="material-symbols-outlined">schedule</span>
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] text-on-surface-variant uppercase">{t('incident.detectionTime')}</div>
-            <div className="text-sm font-semibold text-on-surface truncate">{formatRelativeTime(incident.timestamp)}</div>
-          </div>
+      {/* Incident context */}
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-4 border-y border-outline-variant/75 px-1 py-4 sm:grid-cols-4">
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">{t('incident.detectionTime')}</dt>
+          <dd className="mt-1 truncate text-sm font-semibold text-on-surface">{formatRelativeTime(incident.timestamp)}</dd>
         </div>
-
-        <button
-          type="button"
-          onClick={() => navigate(`/nodes/${incident.node_id}`)}
-          className="tonal-card p-4 rounded-2xl flex items-center gap-3 text-left hover:bg-surface-container-low transition-colors"
-        >
-          <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center flex-shrink-0">
-            <span className="material-symbols-outlined">dns</span>
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] text-on-surface-variant uppercase">{t('incident.targetNode')}</div>
-            <div className="text-sm font-mono font-semibold text-primary truncate">{incident.node_id}</div>
-          </div>
-        </button>
-
-        <div className="tonal-card p-4 rounded-2xl flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center flex-shrink-0">
-            <span className="material-symbols-outlined">hub</span>
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] text-on-surface-variant uppercase">{t('incident.involvedService')}</div>
-            <div className="text-sm font-mono font-semibold text-on-surface truncate">{incident.service}</div>
-          </div>
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">{t('incident.targetNode')}</dt>
+          <dd className="mt-1">
+            <button
+              type="button"
+              onClick={() => navigate(`/nodes/${incident.node_id}`)}
+              className="max-w-full truncate text-left text-sm font-mono font-semibold text-primary hover:underline"
+            >
+              {incident.node_id}
+            </button>
+          </dd>
         </div>
-
-        <div className="tonal-card p-4 rounded-2xl flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center flex-shrink-0">
-            <span className="material-symbols-outlined">replay</span>
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11px] text-on-surface-variant uppercase">{t('incident.attemptCount')}</div>
-            <div className="text-sm font-semibold text-on-surface">{incident.attempt_count || 0} / 3</div>
-          </div>
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">{t('incident.involvedService')}</dt>
+          <dd className="mt-1 truncate text-sm font-mono font-semibold text-on-surface">{incident.service}</dd>
         </div>
-      </div>
+        <div className="min-w-0">
+          <dt className="text-[10px] font-semibold uppercase tracking-wide text-on-surface-variant">{t('incident.attemptCount')}</dt>
+          <dd className="mt-1 text-sm font-semibold text-on-surface">{incident.attempt_count || 0} / 3</dd>
+        </div>
+      </dl>
 
       {/* Diagnosis, Plan & Evidence */}
-      <section className="relative overflow-hidden tonal-card p-5 md:p-6 rounded-2xl space-y-5">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary via-tertiary to-primary/30" />
+      <section className="space-y-5 border-b border-outline-variant/75 pb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary/20 to-tertiary/15 border border-primary/25 flex items-center justify-center flex-shrink-0">
@@ -327,43 +307,36 @@ export function IncidentView({ onOpenChat }) {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !showPlanDetails
-                setShowPlanDetails(next)
-                if (next) {
-                  planRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-                  planRef.current?.focus?.()
-                }
-              }}
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 transition-all hover:bg-surface-container hover:-translate-y-0.5 active:translate-y-0"
-            >
-              <span className="material-symbols-outlined text-[17px] text-on-surface-variant">{showPlanDetails ? 'visibility_off' : 'receipt_long'}</span>
-              <span>{showPlanDetails ? t('incident.hidePlanDetails') : t('incident.reviewPlan')}</span>
-            </button>
+            {(hasPlan || hasExecutableAction) && (
+              <button
+                type="button"
+                disabled={isClosedIncident || updating}
+                onClick={handleApplyPlan}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 transition-colors hover:bg-primary/90 disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  {hasExecutableAction ? 'verified_user' : 'fact_check'}
+                </span>
+                <span>{hasExecutableAction ? t('incident.reviewApproval') : t('incident.reviewManualPlan')}</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={isClosedIncident || rediagnosing || updating}
-              onClick={handleApplyPlan}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all hover:opacity-95 hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-sm"
-            >
-              <span className={`material-symbols-outlined text-[17px] ${rediagnosing ? 'animate-spin' : ''}`}>{rediagnosing ? 'progress_activity' : 'rocket_launch'}</span>
-              <span>{rediagnosing ? t('incident.generatingPlan') : t('incident.applyPlan')}</span>
-            </button>
-            <button
-              type="button"
-              disabled={rediagnosing}
               onClick={() => runRediagnose()}
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-primary/30 bg-primary/10 text-primary text-xs font-semibold inline-flex items-center gap-1.5 transition-all hover:bg-primary/15 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 disabled:hover:translate-y-0"
+              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 transition-colors hover:bg-surface-container disabled:opacity-50"
             >
-              <AIIcon size={16} className={rediagnosing ? 'animate-pulse' : ''} />
-              <span>{rediagnosing ? t('incident.rediagnosing') : t('incident.rediagnose')}</span>
+              {rediagnosing
+                ? <span className="material-symbols-outlined animate-spin text-[17px]" aria-hidden="true">progress_activity</span>
+                : <AIIcon size={16} className="text-primary" />}
+              <span>{rediagnosing
+                ? t(hasPlan ? 'incident.rediagnosing' : 'incident.generatingPlan')
+                : t(hasPlan ? 'incident.rediagnose' : 'incident.generatePlan')}</span>
             </button>
             <button
               type="button"
               onClick={() => openGuidedChat(incident)}
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 transition-all hover:bg-surface-container hover:-translate-y-0.5 active:translate-y-0"
+              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 transition-colors hover:bg-surface-container"
             >
               <AIIcon size={16} className="text-primary" />
               <span>{t('incident.openGuidedChat')}</span>
@@ -384,7 +357,7 @@ export function IncidentView({ onOpenChat }) {
           </p>
         )}
 
-        <div className="rounded-2xl bg-gradient-to-br from-primary/10 via-surface-container-low to-tertiary/5 border border-primary/15 p-4 space-y-3">
+        <div className="border-l-2 border-primary/35 bg-primary/5 px-4 py-4 space-y-3">
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-primary">
             <AIIcon size={15} />
             {t('incident.aiSummaryLabel')}
@@ -392,162 +365,104 @@ export function IncidentView({ onOpenChat }) {
           <p className="text-sm md:text-[15px] text-on-surface leading-relaxed font-medium">
             {incident.diagnosis || '—'}
           </p>
-          <div className="flex flex-wrap gap-1.5">
-            {hasExecutableAction ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-primary/15 text-primary border border-primary/25">
-                <span className="material-symbols-outlined text-[13px]">verified_user</span>
-                {t('incident.planAutomatedBadge')}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-tertiary-container/30 text-tertiary border border-tertiary/25">
-                <span className="material-symbols-outlined text-[13px]">handyman</span>
-                {t('incident.planManualBadge')}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-surface-container-lowest/70 text-on-surface-variant border border-outline-variant">
-              <span className="material-symbols-outlined text-[13px]">schedule</span>
-              {formatRelativeTime(incident.timestamp)}
-            </span>
-          </div>
         </div>
 
-        <div
-          ref={planRef}
-          tabIndex={-1}
-          className="rounded-2xl bg-surface-container-low border border-outline-variant overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary/30 transition-shadow"
-        >
-          <div className="px-4 py-3 border-b border-outline-variant/70 bg-surface-container-lowest/60 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-primary/15 text-primary flex items-center justify-center flex-shrink-0">
-                <AIIcon size={17} />
-              </div>
-              <div>
-                <div className="text-xs md:text-sm font-semibold text-on-surface">{t('incident.planTitle')}</div>
-                {hasPlan && (
-                  <div className="text-[10px] text-on-surface-variant">{t('incident.planStepsCount', { count: planSteps.length })}</div>
-                )}
-              </div>
-            </div>
-            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold border ${
-              hasExecutableAction
-                ? 'bg-primary/15 text-primary border-primary/30'
-                : 'bg-tertiary-container/30 text-tertiary border-tertiary/30'
-            }`}>
-              <span className="material-symbols-outlined text-[13px]">{hasExecutableAction ? 'verified_user' : 'handyman'}</span>
-              {hasExecutableAction ? t('incident.planAutomatedBadge') : t('incident.planManualBadge')}
-            </span>
+        {hasPlan ? (
+          <details ref={planRef} className="incident-disclosure scroll-mt-24 border-y border-outline-variant/80">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35">
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-on-surface">{t('incident.planTitle')}</span>
+                <span className="mt-0.5 block text-[11px] text-on-surface-variant">
+                  {t('incident.planStepsCount', { count: planSteps.length })}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-3">
+                <span className={`hidden items-center gap-1.5 text-[11px] font-semibold sm:inline-flex ${
+                  hasExecutableAction ? 'text-primary' : 'text-tertiary'
+                }`}>
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">{hasExecutableAction ? 'verified_user' : 'handyman'}</span>
+                  {hasExecutableAction ? t('incident.planAutomatedBadge') : t('incident.planManualBadge')}
+                </span>
+                <span className="material-symbols-outlined incident-disclosure-chevron text-on-surface-variant" aria-hidden="true">expand_more</span>
+              </span>
+            </summary>
+            <ol className="divide-y divide-outline-variant/70 border-t border-outline-variant/70 pb-2">
+              {planSteps.map((step, idx) => (
+                <li key={idx} className="flex gap-4 py-3 first:pt-4 last:pb-2">
+                  <span className="pt-0.5 font-mono text-[11px] font-semibold text-primary">{String(idx + 1).padStart(2, '0')}</span>
+                  <p className="min-w-0 text-sm leading-6 text-on-surface">{step}</p>
+                </li>
+              ))}
+            </ol>
+          </details>
+        ) : (
+          <div ref={planRef} className="scroll-mt-24 border-y border-outline-variant/80 py-4">
+            <h3 className="text-sm font-semibold text-on-surface">{t('incident.planTitle')}</h3>
+            <p className="mt-1 text-sm leading-6 text-on-surface-variant">{t('incident.planEmpty')}</p>
           </div>
-
-          <div className="p-4 space-y-3">
-            {hasPlan ? (
-              <ol className="space-y-0">
-                {planSteps.map((step, idx) => (
-                  <li key={idx} className="flex gap-3">
-                    <div className="flex flex-col items-center flex-shrink-0">
-                      <span className="w-6 h-6 rounded-full bg-primary/15 border border-primary/30 text-primary text-[11px] font-bold flex items-center justify-center">
-                        {idx + 1}
-                      </span>
-                      {idx < planSteps.length - 1 && <span className="w-px flex-1 bg-primary/20 my-1 min-h-[10px]" />}
-                    </div>
-                    <p className={`text-xs md:text-[13px] text-on-surface leading-relaxed min-w-0 ${idx < planSteps.length - 1 ? 'pb-3' : ''}`}>
-                      {step}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                <div className="flex items-center gap-2.5 text-xs text-on-surface-variant flex-1">
-                  <span className="material-symbols-outlined text-[20px] text-tertiary">pending_actions</span>
-                  {t('incident.planEmpty')}
-                </div>
-                <button
-                  type="button"
-                  disabled={rediagnosing || isClosedIncident}
-                  onClick={() => runRediagnose()}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-primary/40 text-primary text-xs font-semibold hover:bg-primary/10 disabled:opacity-50 inline-flex items-center gap-1.5"
-                >
-                  <AIIcon size={15} />
-                  {rediagnosing ? t('incident.generatingPlan') : t('incident.generatePlan')}
-                </button>
-              </div>
-            )}
-
-            {showPlanDetails && (
-              <div className="pt-3 border-t border-outline-variant space-y-2.5">
-                {hasExecutableAction ? (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-on-surface-variant">{t('approval.proposedAction')}:</span>
-                      <code className="font-mono text-primary bg-primary/10 border border-primary/20 rounded-lg px-2 py-0.5">{incident.proposed_action}</code>
-                    </div>
-                    <div>
-                      <div className="text-on-surface-variant mb-1 text-[11px] font-semibold uppercase">{t('incident.planParams')}</div>
-                      <pre className="p-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant font-mono text-[11px] text-on-surface overflow-x-auto">
-                        {JSON.stringify(incident.proposed_params || {}, null, 2)}
-                      </pre>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="flex items-start gap-2 text-xs text-on-surface-variant leading-relaxed">
-                    <span className="material-symbols-outlined text-[16px] text-tertiary mt-0.5">info</span>
-                    {t('incident.planManualDetail')}
-                  </p>
-                )}
-                <p className="text-[11px] text-on-surface-variant">{t('incident.planDetailsHint')}</p>
-              </div>
-            )}
-          </div>
-        </div>
+        )}
 
         {incident.remediation?.length > 0 && (
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-on-surface-variant">
-              <span className="material-symbols-outlined text-[16px] text-primary">fingerprint</span>
-              {t('incident.evidenceTitle')}
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <details className="incident-disclosure border-b border-outline-variant/70">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35">
+              <span className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+                <span className="material-symbols-outlined text-[17px] text-primary" aria-hidden="true">fingerprint</span>
+                {t('incident.evidenceTitle')}
+              </span>
+              <span className="flex shrink-0 items-center gap-3">
+                <span className="material-symbols-outlined incident-disclosure-chevron text-on-surface-variant" aria-hidden="true">expand_more</span>
+              </span>
+            </summary>
+            <ol className="divide-y divide-outline-variant/70 border-t border-outline-variant/70">
               {incident.remediation.map((step, idx) => (
-                <div key={idx} className="flex items-start gap-2.5 p-3 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface leading-relaxed">
-                  <span className="material-symbols-outlined text-[16px] text-primary mt-0.5 flex-shrink-0">fact_check</span>
-                  <span className="break-words min-w-0">{step}</span>
-                </div>
+                <li key={idx} className="flex items-start gap-2.5 py-3 text-sm leading-relaxed text-on-surface">
+                  <span className="material-symbols-outlined mt-0.5 shrink-0 text-[16px] text-primary" aria-hidden="true">fact_check</span>
+                  <span className="min-w-0 break-words">{step}</span>
+                </li>
               ))}
-            </div>
-          </div>
+            </ol>
+          </details>
         )}
 
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-on-surface-variant">
-              <span className="material-symbols-outlined text-[16px] text-primary">terminal</span>
-              {t('incident.rawLogTitle')}
+        <details className="incident-disclosure border-b border-outline-variant/70">
+          <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35">
+            <span className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+              <span className="material-symbols-outlined text-[17px] text-primary" aria-hidden="true">terminal</span>
+              {t('incident.recordsTitle')}
+            </span>
+            <span className="material-symbols-outlined incident-disclosure-chevron text-on-surface-variant" aria-hidden="true">expand_more</span>
+          </summary>
+          <div className="space-y-3 border-t border-outline-variant/70 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold uppercase text-on-surface-variant">{t('incident.rawLogTitle')}</h4>
+              <button
+                type="button"
+                onClick={copySanitizedLog}
+                className="min-h-[36px] px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container inline-flex items-center gap-1 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">{copiedLog ? 'check' : 'content_copy'}</span>
+                {copiedLog ? t('common.copied') : t('incident.copyLog')}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={copySanitizedLog}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container inline-flex items-center gap-1 transition-colors"
-            >
-              <span className="material-symbols-outlined text-[14px]">{copiedLog ? 'check' : 'content_copy'}</span>
-              {copiedLog ? t('common.copied') : t('incident.copyLog')}
-            </button>
-          </div>
-          <pre className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant font-mono text-xs text-on-surface overflow-x-auto whitespace-pre-wrap">
-            {incident.log_line}
-          </pre>
-        </div>
-
-        {incident.context_logs && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-on-surface-variant">
-              <span className="material-symbols-outlined text-[16px] text-primary">article</span>
-              {t('incident.contextLogsTitle')}
-            </div>
-            <pre className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant font-mono text-xs text-on-surface-variant max-h-64 overflow-auto whitespace-pre-wrap">
-              {incident.context_logs}
+            <pre className="border-y border-outline-variant/75 bg-surface-container-low/40 px-3.5 py-3 font-mono text-xs text-on-surface overflow-x-auto whitespace-pre-wrap">
+              {sanitizeSensitiveText(incident.log_line)}
             </pre>
+
+            {incident.context_logs && (
+              <div className="space-y-2 pt-2">
+                <h4 className="text-xs font-semibold uppercase text-on-surface-variant">{t('incident.contextLogsTitle')}</h4>
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap border-y border-outline-variant/75 bg-surface-container-low/30 px-3.5 py-3 font-mono text-xs text-on-surface-variant">
+                  {sanitizeSensitiveText(incident.context_logs)}
+                </pre>
+              </div>
+            )}
           </div>
-        )}
+        </details>
+      </section>
+
+      <section ref={approvalRef} tabIndex={-1} aria-label={t('approval.proposedAction')} className="scroll-mt-24 space-y-3 border-b border-outline-variant/75 pb-6 focus:outline-none">
+        <h2 className="text-xs font-semibold uppercase tracking-[.15em] text-on-surface-variant">{t('approvals.eyebrow')}</h2>
+        <ApprovalSheet incident={incident} onCompleted={handleApprovalCompleted} />
       </section>
 
       <Modal

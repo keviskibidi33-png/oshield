@@ -6,6 +6,7 @@ import { Modal } from '../../components/shared/Modal'
 import { AIIcon } from '../../components/shared/AIIcon'
 import { ApprovalSheet } from '../approvals/ApprovalSheet'
 import { AgentActivityCard } from './AgentActivityCard'
+import { sanitizeSensitiveText, sanitizeStructured } from '../../lib/sanitize'
 
 const CHAT_TIMEOUT_MS = 30000
 const ACTIVE_ACTION_STATUSES = new Set(['approved', 'executing'])
@@ -16,6 +17,9 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const { t, lang } = useI18n()
   const { isOwner } = useAuth()
   const [sessionId, setSessionId] = useState('')
+  const [sessions, setSessions] = useState([])
+  const [sessionsLoading, setSessionsLoading] = useState(false)
+  const [creatingSession, setCreatingSession] = useState(false)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -32,10 +36,33 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const [cancellingActionId, setCancellingActionId] = useState('')
   const bottomRef = useRef(null)
   const actionsRef = useRef(null)
+  const historyDetailsRef = useRef(null)
+  const composerRef = useRef(null)
+
+  const refreshSessions = useCallback(async () => {
+    setSessionsLoading(true)
+    try {
+      const result = await api.get('/chat/sessions')
+      setSessions(Array.isArray(result) ? result : (Array.isArray(result?.sessions) ? result.sessions : []))
+    } finally {
+      setSessionsLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }, [messages, busy, progressStep])
+
+  useEffect(() => {
+    const composer = composerRef.current
+    if (!composer) return
+    composer.style.height = 'auto'
+    composer.style.height = `${Math.min(composer.scrollHeight, 136)}px`
+  }, [input])
+
+  useEffect(() => {
+    refreshSessions().catch(() => {})
+  }, [refreshSessions])
 
   // Restore the active server-persisted conversation after reloads/navigation.
   useEffect(() => {
@@ -54,12 +81,58 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
     return () => { active = false }
   }, [])
 
-  function startNewConversation() {
-    localStorage.removeItem(CHAT_SESSION_STORAGE_KEY)
-    setMessages([])
-    setSessionId('')
-    setClosedProposalIds(new Set())
+  async function startNewConversation() {
+    if (creatingSession) return
     setError('')
+    setCreatingSession(true)
+    try {
+      const created = await api.post('/chat/sessions', { title: t('chat.newSession') })
+      const id = created?.id || created?.session_id || created?.session?.id
+      if (!id) throw new Error(t('chat.sessionCreateError'))
+      setMessages([])
+      setInput('')
+      setClosedProposalIds(new Set())
+      rememberSession(id)
+      if (historyDetailsRef.current) historyDetailsRef.current.open = false
+      await refreshSessions()
+    } catch (e) {
+      setError(e.message || t('chat.sessionCreateError'))
+    } finally {
+      setCreatingSession(false)
+    }
+  }
+
+  async function openConversation(session) {
+    if (!session?.id) return
+    setError('')
+    try {
+      const result = await api.get(`/chat/sessions/${encodeURIComponent(session.id)}/messages`)
+      const history = Array.isArray(result) ? result : (Array.isArray(result?.messages) ? result.messages : [])
+      setSessionId(session.id)
+      localStorage.setItem(CHAT_SESSION_STORAGE_KEY, session.id)
+      setMessages(history.map((message) => ({ ...message, role: message.role })))
+      setClosedProposalIds(new Set())
+      if (historyDetailsRef.current) historyDetailsRef.current.open = false
+    } catch (e) {
+      setError(e.message || t('common.error'))
+    }
+  }
+
+  async function deleteConversation(session) {
+    if (!session?.id || !window.confirm(t('chat.deleteSessionConfirm'))) return
+    setError('')
+    try {
+      await api.del(`/chat/sessions/${encodeURIComponent(session.id)}`)
+      setSessions((previous) => previous.filter((item) => item.id !== session.id))
+      if (sessionId === session.id) {
+        localStorage.removeItem(CHAT_SESSION_STORAGE_KEY)
+        setSessionId('')
+        setMessages([])
+        setClosedProposalIds(new Set())
+      }
+    } catch (e) {
+      setError(e.message || t('common.error'))
+    }
   }
 
   function rememberSession(id) {
@@ -167,6 +240,18 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
     }
   }, [busy])
 
+  useEffect(() => {
+    if (!materializedInc) return undefined
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMaterializedInc(null)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [materializedInc])
+
   const quickPrompts = [
     { key: 'allOk', label: t('chat.quickAllOk'), isBrief: true },
     { key: 'summary', label: t('chat.quickSummary'), text: t('chat.quickSummary') },
@@ -189,6 +274,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
           CHAT_TIMEOUT_MS
         )
         if (res.session_id) rememberSession(res.session_id)
+        refreshSessions().catch(() => {})
         if (res.message) {
           setMessages((prev) => [...prev, { ...res.message, role: 'assistant' }])
         } else {
@@ -230,6 +316,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         model: selectedModel,
       }, CHAT_TIMEOUT_MS)
       if (res.session_id) rememberSession(res.session_id)
+      refreshSessions().catch(() => {})
       if (res.message) setMessages((prev) => [...prev, res.message])
     } catch (e) {
       setError(e.message || t('common.error'))
@@ -250,7 +337,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
     try {
       if (prop.id) {
         const inc = await api.post(`/chat/proposals/${prop.id}/materialize`, {})
-        if (['resolved', 'rejected', 'annulled'].includes(inc?.status)) {
+        if (['resolved', 'rejected', 'annulled', 'cancelled'].includes(inc?.status)) {
           setClosedProposalIds((prev) => {
             const next = new Set(prev)
             next.add(prop.id)
@@ -271,7 +358,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         const list = await api.get('/incidents')
         const found = (list || []).find((i) => i.id === prop.incident_id)
         if (found) {
-          if (['resolved', 'rejected', 'annulled'].includes(found.status)) {
+          if (['resolved', 'rejected', 'annulled', 'cancelled'].includes(found.status)) {
             const closedErr = new Error(t('chat.closedProposal'))
             closedErr.code = 'incident_closed'
             throw closedErr
@@ -281,12 +368,10 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
             focusAgentActivity()
             return
           }
-          setMaterializedInc({
-            ...found,
-            proposed_action: found.proposed_action || prop.action_id,
-            proposed_params: found.proposed_params || prop.params || {},
-            manual_only: false,
-          })
+          if (!found.proposed_action || found.manual_only) {
+            throw new Error(t('chat.noProposalTarget'))
+          }
+          setMaterializedInc(found)
           return
         }
       }
@@ -323,33 +408,78 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
     .slice(0, 3)
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Quick chips */}
-      <div className="flex flex-wrap gap-1.5 pb-3 border-b border-outline-variant">
-        {quickPrompts.map((q) => (
-          <button
-            key={q.key}
-            type="button"
-            disabled={busy}
-            onClick={() => sendQuery(q.text || q.label, q.isBrief)}
-            className="px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container border border-outline-variant text-xs font-medium text-on-surface transition-colors disabled:opacity-50"
+    <div className="chat-panel flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-outline-variant/75 pb-3">
+        <details ref={historyDetailsRef} className="chat-history relative min-w-0">
+          <summary
+            aria-label={t('chat.history')}
+            className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:ring-2 focus-visible:ring-primary/45"
           >
-            {q.label}
-          </button>
-        ))}
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={startNewConversation}
-            className="ml-auto px-2.5 py-1.5 rounded-full text-[11px] text-on-surface-variant hover:text-on-surface"
-          >
-            {t('chat.clearChat')}
-          </button>
-        )}
+            <span className="material-symbols-outlined text-[17px] text-primary" aria-hidden="true">history</span>
+            <span className="truncate">{t('chat.history')}</span>
+            {sessionsLoading ? (
+              <span className="material-symbols-outlined animate-spin text-[15px] text-on-surface-variant" aria-label={t('common.loading')}>progress_activity</span>
+            ) : (
+              <span className="font-mono text-[10px] text-on-surface-variant">{sessions.length}</span>
+            )}
+            <span className="material-symbols-outlined text-[17px] text-on-surface-variant" aria-hidden="true">expand_more</span>
+          </summary>
+          <div className="absolute left-0 top-[calc(100%+8px)] z-30 max-h-72 w-[min(22rem,calc(100vw-3rem))] overflow-y-auto rounded-2xl border border-outline-variant/80 bg-surface-container-lowest p-2 shadow-xl">
+            {sessionsLoading && sessions.length === 0 && (
+              <div className="space-y-2 p-2" role="status" aria-label={t('common.loading')}>
+                {[0, 1].map((item) => <div key={item} className="h-9 animate-pulse rounded-lg bg-surface-container-low" />)}
+              </div>
+            )}
+            {!sessionsLoading && sessions.length === 0 && (
+              <p className="px-2.5 py-3 text-xs leading-5 text-on-surface-variant">{t('chat.noSessions')}</p>
+            )}
+            <div role="list" aria-label={t('chat.history')}>
+              {sessions.map((session) => {
+                const title = sanitizeSensitiveText(session.title || session.id)
+                return (
+                  <div key={session.id} role="listitem" className={`flex min-w-0 items-center gap-1 rounded-xl ${session.id === sessionId ? 'bg-primary/8' : 'hover:bg-surface-container-low'}`}>
+                  <button
+                    type="button"
+                    onClick={() => openConversation(session)}
+                    className="min-h-11 min-w-0 flex-1 truncate rounded-lg px-2.5 text-left text-xs text-on-surface focus-visible:ring-2 focus-visible:ring-primary/45"
+                    aria-current={session.id === sessionId ? 'page' : undefined}
+                  >
+                    {title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteConversation(session)}
+                    aria-label={t('chat.deleteSession', { title })}
+                    className="grid min-h-10 min-w-10 place-items-center rounded-xl text-on-surface-variant hover:bg-error-container/40 hover:text-error focus-visible:ring-2 focus-visible:ring-error/40"
+                  >
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">delete</span>
+                  </button>
+                </div>
+                )
+              })}
+            </div>
+          </div>
+        </details>
+        <button
+          type="button"
+          onClick={startNewConversation}
+          disabled={creatingSession}
+          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-wait disabled:opacity-65 focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <span className={`material-symbols-outlined text-[17px] ${creatingSession ? 'animate-spin' : ''}`} aria-hidden="true">{creatingSession ? 'progress_activity' : 'add'}</span>
+          <span>{creatingSession ? t('chat.creatingSession') : t('chat.newSession')}</span>
+        </button>
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar py-4 space-y-4">
+      <div
+        className="flex-1 overflow-y-auto custom-scrollbar py-4"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        aria-label={t('chat.conversation')}
+      >
+        <div className="space-y-4">
         {visibleActions.length > 0 && (
           <div ref={actionsRef} className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -358,7 +488,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                 {t('chat.agentActivityTitle')}
               </div>
               <span className="inline-flex items-center gap-1 text-[10px] text-success">
-                <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+                <span className="w-1.5 h-1.5 rounded-full bg-success" />
                 {t('chat.agentActivityLive')}
               </span>
             </div>
@@ -384,20 +514,40 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         )}
 
         {messages.length === 0 && visibleActions.length === 0 && (
-          <div className="py-10 text-center space-y-2 text-on-surface-variant">
-            <AIIcon size={36} className="text-primary mx-auto" />
-            <p className="text-sm font-medium text-on-surface">{t('chat.title')}</p>
-            <p className="text-xs max-w-xs mx-auto">{t('chat.subtitle')}</p>
+          <div className="chat-empty mx-auto flex max-w-[34rem] flex-col items-start py-8 text-left sm:py-12">
+            <span className="mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <AIIcon size={27} />
+            </span>
+            <h2 className="text-xl font-bold tracking-tight text-on-surface sm:text-2xl">{t('chat.emptyTitle')}</h2>
+            <p className="mt-2 max-w-lg text-sm leading-6 text-on-surface-variant">{t('chat.emptyText')}</p>
+            <p className="mb-3 mt-7 text-[10px] font-semibold uppercase tracking-[.16em] text-on-surface-variant">{t('chat.tryPrompt')}</p>
+            <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+              {quickPrompts.map((q) => (
+                <button
+                  key={q.key}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => sendQuery(q.text || q.label, q.isBrief)}
+                  className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-outline-variant/75 bg-surface-container-lowest/70 px-3.5 text-left text-xs font-medium text-on-surface transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/45"
+                >
+                  <span>{q.label}</span>
+                  <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">arrow_forward</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
         {messages.map((m) => (
           <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+            <span className={`mb-1.5 px-1 text-[10px] font-semibold tracking-wide ${m.role === 'user' ? 'text-on-surface-variant' : 'text-primary'}`}>
+              {m.role === 'user' ? t('chat.youLabel') : t('chat.assistantLabel')}
+            </span>
             <div
-              className={`max-w-[94%] rounded-2xl p-3.5 text-sm space-y-2.5 ${
+              className={`max-w-[96%] space-y-2.5 rounded-2xl p-3.5 text-sm sm:max-w-[88%] ${
                 m.role === 'user'
-                  ? 'bg-primary text-on-primary rounded-br-sm'
-                  : 'tonal-card text-on-surface rounded-bl-sm'
+                  ? 'rounded-br-md bg-primary text-on-primary'
+                  : 'chat-assistant-message rounded-bl-md border-l-2 border-primary/35 bg-surface-container-low/65 text-on-surface'
               }`}
             >
               {m.role === 'assistant' && (m.health_status || m.provider || m.model) && (
@@ -425,13 +575,13 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                 </div>
               )}
 
-              <p className="whitespace-pre-wrap leading-relaxed text-xs md:text-sm">{m.content}</p>
+              <p className="whitespace-pre-wrap leading-relaxed text-xs md:text-sm">{sanitizeSensitiveText(m.content)}</p>
 
               {m.incident_feedback?.length > 0 && (
                 <div className="pt-2 border-t border-outline-variant/60 space-y-2">
                   <div className="text-[11px] font-semibold uppercase text-primary">{t('chat.incidentFeedbackTitle')}</div>
                   {m.incident_feedback.map((fb, fbIdx) => (
-                    <div key={fb.incident_id || fbIdx} className="p-3 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
+                    <div key={fb.incident_id || fbIdx} className="border-t border-outline-variant/55 py-3 space-y-2">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="material-symbols-outlined text-primary text-[16px]">troubleshoot</span>
@@ -442,7 +592,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                       {fb.diagnosis && (
                         <p className="text-xs text-on-surface">
                           <span className="font-semibold text-on-surface-variant">{t('chat.diagnosisLabel')}: </span>
-                          {fb.diagnosis}
+                          {sanitizeSensitiveText(fb.diagnosis)}
                         </p>
                       )}
                       {fb.evidence?.length > 0 && (
@@ -450,7 +600,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                           <div className="text-[10px] font-semibold uppercase text-on-surface-variant">{t('chat.evidenceLabel')}</div>
                           <ul className="space-y-0.5">
                             {fb.evidence.map((ev, evIdx) => (
-                              <li key={evIdx} className="text-[11px] font-mono text-on-surface-variant break-words">• {ev}</li>
+                              <li key={evIdx} className="text-[11px] font-mono text-on-surface-variant break-words">- {sanitizeSensitiveText(ev)}</li>
                             ))}
                           </ul>
                         </div>
@@ -460,7 +610,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                           <div className="text-[10px] font-semibold uppercase text-primary">{t('chat.planLabel')}</div>
                           <ol className="list-decimal pl-4 space-y-0.5">
                             {fb.plan.map((step, stepIdx) => (
-                              <li key={stepIdx} className="text-xs text-on-surface leading-relaxed">{step}</li>
+                              <li key={stepIdx} className="text-xs text-on-surface leading-relaxed">{sanitizeSensitiveText(step)}</li>
                             ))}
                           </ol>
                         </div>
@@ -502,7 +652,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                     const propRisk = prop.risk === 'high' ? t('approval.riskHigh') : t('approval.riskMedium')
                     const paramKeys = prop.params ? Object.keys(prop.params) : []
                     return (
-                      <div key={prop.id || idx} className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant space-y-2">
+                      <div key={prop.id || idx} className="border-t border-outline-variant/55 py-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono text-xs font-bold text-on-surface">{prop.action_id}</span>
                           <span className="text-[10px] font-mono text-on-surface-variant">{prop.node_id}</span>
@@ -512,10 +662,10 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                             {propRisk}
                           </span>
                         )}
-                        {prop.rationale && <p className="text-xs text-on-surface-variant">{prop.rationale}</p>}
+                          {prop.rationale && <p className="text-xs text-on-surface-variant">{sanitizeSensitiveText(prop.rationale)}</p>}
                         {paramKeys.length > 0 && (
                           <pre className="p-2 rounded-lg bg-surface-container-lowest border border-outline-variant font-mono text-[10px] text-on-surface overflow-x-auto">
-                            {JSON.stringify(prop.params, null, 2)}
+                            {sanitizeStructured(prop.params)}
                           </pre>
                         )}
                         {isClosed ? (
@@ -542,7 +692,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         ))}
 
         {busy && (
-          <div className="tonal-card p-3 rounded-xl space-y-1.5">
+          <div className="rounded-xl bg-primary/5 px-3 py-3 space-y-1.5" role="status" aria-live="polite">
             {stepLabels.map((label, idx) => {
               const stepNum = idx + 1
               const done = progressStep > stepNum
@@ -558,33 +708,50 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
             })}
           </div>
         )}
-        {error && <p className="text-xs text-error">{error}</p>}
+        {error && <p role="alert" className="border-l-2 border-error/70 bg-error-container/25 px-3 py-2 text-xs text-error">{error}</p>}
         <div ref={bottomRef} />
+        </div>
       </div>
 
       {/* Input + Model selector */}
       <form
-        onSubmit={(e) => { e.preventDefault(); sendQuery(input, false) }}
-        className="pt-3 border-t border-outline-variant space-y-2"
+        onSubmit={(event) => { event.preventDefault(); sendQuery(input, false) }}
+        className="shrink-0 space-y-2 border-t border-outline-variant/75 pt-3"
       >
-        <div className="flex gap-2">
-          <input
-            type="text"
+        <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-[0_4px_16px_rgb(26_48_39_/_0.055)] transition-shadow focus-within:border-primary/60 focus-within:shadow-[0_0_0_3px_rgb(24_91_82_/_0.08)]">
+          <textarea
+            ref={composerRef}
+            rows={1}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                if (!busy && input.trim()) event.currentTarget.form?.requestSubmit()
+              }
+            }}
+            aria-label={t('chat.askPlaceholder')}
+            aria-describedby="chat-composer-hint"
+            aria-keyshortcuts="Enter"
             placeholder={t('chat.askPlaceholder')}
-            className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-surface-container-low border border-outline-variant text-sm text-on-surface outline-none focus:border-primary"
+            className="max-h-[136px] min-h-[48px] w-full resize-none overflow-y-auto border-0 bg-transparent px-3.5 pb-1 pt-3 text-sm leading-6 text-on-surface outline-none placeholder:text-on-surface-variant/75 focus:border-0 focus:ring-0"
           />
-          <button
-            type="submit"
-            disabled={busy || !input.trim()}
-            className="min-h-[44px] px-4 rounded-xl bg-primary text-on-primary text-xs font-semibold disabled:opacity-50"
-          >
-            {t('chat.send')}
-          </button>
+          <div className="flex items-center justify-between gap-2 px-2 pb-2">
+            <span id="chat-composer-hint" className="px-1 text-[10px] text-on-surface-variant">{t('chat.composerHint')}</span>
+            <button
+              type="submit"
+              disabled={busy || !input.trim()}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy
+                ? <span className="material-symbols-outlined animate-spin text-[16px]" aria-hidden="true">progress_activity</span>
+                : <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_upward</span>}
+              <span>{t('chat.send')}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[11px] text-on-surface-variant">
+        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-on-surface-variant">
           <div className="flex items-center gap-1.5">
             <AIIcon size={14} />
             <span>{t('chat.modelLabel')}:</span>
@@ -607,24 +774,26 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         </div>
       </form>
 
-      <Modal open={!!materializedInc} onClose={() => setMaterializedInc(null)} title={t('approval.proposedAction')}>
-        {materializedInc && (
-          <ApprovalSheet
-            incident={materializedInc}
-            onCompleted={(status, action) => {
-              setMaterializedInc(null)
-              if (status === 'approved') {
-                setActionNotice('')
-                refreshActions()
-                window.dispatchEvent(new CustomEvent('ozyshield:action-queued', { detail: action || null }))
-                window.dispatchEvent(new Event('ozyshield:action-updated'))
-              } else if (status === 'rejected') {
-                window.dispatchEvent(new Event('ozyshield:action-updated'))
-              }
-            }}
-          />
-        )}
-      </Modal>
+      <div data-chat-approval-open={materializedInc ? 'true' : undefined}>
+        <Modal open={!!materializedInc} onClose={() => setMaterializedInc(null)} title={t('approval.proposedAction')}>
+          {materializedInc && (
+            <ApprovalSheet
+              incident={materializedInc}
+              onCompleted={(status, action) => {
+                setMaterializedInc(null)
+                if (status === 'approved') {
+                  setActionNotice('')
+                  refreshActions()
+                  window.dispatchEvent(new CustomEvent('ozyshield:action-queued', { detail: action || null }))
+                  window.dispatchEvent(new Event('ozyshield:action-updated'))
+                } else if (status === 'rejected') {
+                  window.dispatchEvent(new Event('ozyshield:action-updated'))
+                }
+              }}
+            />
+          )}
+        </Modal>
+      </div>
     </div>
   )
 }

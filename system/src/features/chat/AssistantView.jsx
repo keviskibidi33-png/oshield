@@ -8,8 +8,8 @@ export function AssistantView() {
   const location = useLocation()
   const incidentContext = location.state?.incidentContext || null
   return (
-    <div className="max-w-[900px] mx-auto px-4 md:px-8 pt-6 pb-4 h-[calc(100vh-7.5rem)] md:h-[calc(100vh-4.5rem)] flex flex-col">
-      <div className="mb-3 flex items-center gap-2.5">
+    <div className="assistant-shell mx-auto flex h-[calc(100dvh-7.5rem)] w-full max-w-[960px] flex-col px-4 pb-3 pt-4 sm:pt-6 md:h-[calc(100dvh-4rem)] md:px-8 md:pb-5">
+      <div className="mb-3 flex shrink-0 items-center gap-3">
         <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center">
           <AIIcon size={20} className="text-primary" />
         </div>
@@ -18,7 +18,7 @@ export function AssistantView() {
           <p className="text-xs text-on-surface-variant">{t('chat.subtitle')}</p>
         </div>
       </div>
-      <div className="flex-1 min-h-0 tonal-card rounded-2xl p-4">
+      <div className="flex-1 min-h-0 border-y border-outline-variant/80 py-3">
         <ChatPanel incidentContext={incidentContext} />
       </div>
     </div>

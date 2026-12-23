@@ -3,8 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { usePolling } from '../../hooks/useApi'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
-import { Badge } from '../shared/Badge'
+import { Badge, incidentStatusVariant } from '../shared/Badge'
 import { DeployAgentModal } from '../shared/DeployAgentModal'
+import { sanitizeSensitiveText } from '../../lib/sanitize'
 
 function isNodeOnline(lastSeen) {
   return Date.now() - new Date(lastSeen).getTime() < 90_000
@@ -19,7 +20,7 @@ export function NodesView() {
 
   const fetchNodes = useCallback(() => api.get('/nodes'), [])
   const fetchIncidents = useCallback(() => api.get('/incidents'), [])
-  const { data: nodes, loading } = usePolling(fetchNodes, 5000)
+  const { data: nodes, loading, error, refetch } = usePolling(fetchNodes, 5000)
   const { data: incidents } = usePolling(fetchIncidents, 5000)
 
   const nodeList = useMemo(() => {
@@ -62,8 +63,8 @@ export function NodesView() {
           <Badge variant={online ? 'ok' : 'offline'}>{online ? t('common.online') : t('common.offline')}</Badge>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
-          <div className="tonal-card p-4 rounded-2xl flex items-center gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-y border-outline-variant/80 py-3 md:gap-4">
+          <div className="flex items-center gap-3 px-2 py-2">
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${online ? 'bg-success-container/50 text-success' : 'bg-error-container/50 text-error'}`}>
               <span className="material-symbols-outlined">{online ? 'wifi' : 'wifi_off'}</span>
             </div>
@@ -73,7 +74,7 @@ export function NodesView() {
             </div>
           </div>
 
-          <div className="tonal-card p-4 rounded-2xl flex items-center gap-3">
+          <div className="flex items-center gap-3 border-t border-outline-variant/65 px-2 py-3 sm:border-l sm:border-t-0">
             <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
               <span className="material-symbols-outlined">memory</span>
             </div>
@@ -83,7 +84,7 @@ export function NodesView() {
             </div>
           </div>
 
-          <div className="tonal-card p-4 rounded-2xl flex items-center gap-3">
+          <div className="flex items-center gap-3 border-t border-outline-variant/65 px-2 py-3 sm:border-l sm:border-t-0">
             <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
               <span className="material-symbols-outlined">schedule</span>
             </div>
@@ -94,7 +95,7 @@ export function NodesView() {
           </div>
         </div>
 
-        <section className="tonal-card p-5 rounded-2xl space-y-3">
+        <section className="space-y-3 border-b border-outline-variant/80 py-5">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-primary text-[20px]">deployed_code</span>
             <h2 className="text-sm font-semibold text-on-surface">{t('nodes.servicesTitle')}</h2>
@@ -105,8 +106,8 @@ export function NodesView() {
               return (
                 <div
                   key={svc}
-                  className={`p-3.5 rounded-xl border flex items-center justify-between ${
-                    isBad ? 'bg-error-container/20 border-error/40' : 'bg-surface-container-low border-outline-variant'
+                  className={`p-3.5 border-b flex items-center justify-between ${
+                    isBad ? 'border-error/40 bg-error-container/10' : 'border-outline-variant/65'
                   }`}
                 >
                   <span className="font-mono text-xs font-semibold text-on-surface">{svc}</span>
@@ -117,7 +118,7 @@ export function NodesView() {
           </div>
         </section>
 
-        <section className="tonal-card p-5 rounded-2xl space-y-3">
+        <section className="space-y-3 py-5">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-primary text-[20px]">warning</span>
             <h2 className="text-sm font-semibold text-on-surface">{t('nodes.recentIncidents')}</h2>
@@ -131,13 +132,13 @@ export function NodesView() {
                   key={inc.id}
                   type="button"
                   onClick={() => navigate(`/incidents/${inc.id}`)}
-                  className="w-full text-left p-3 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant flex items-center justify-between gap-3"
+                   className="data-row w-full text-left p-3 border-t border-outline-variant/70 hover:bg-surface-container-low flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-mono text-on-surface truncate">{inc.log_line}</div>
+                    <div className="text-xs font-mono text-on-surface truncate">{sanitizeSensitiveText(inc.log_line)}</div>
                     <div className="text-[11px] text-on-surface-variant mt-0.5">{inc.service} · {formatRelativeTime(inc.timestamp)}</div>
                   </div>
-                  <Badge variant={inc.status === 'resolved' ? 'resolved' : 'critical'}>{inc.status}</Badge>
+                  <Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge>
                 </button>
               ))}
             </div>
@@ -164,23 +165,35 @@ export function NodesView() {
         </button>
       </div>
 
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-error/40 bg-error-container/40 px-4 py-3 text-sm text-on-error-container">
+          <span>{t('common.connectionError')}</span>
+          <button type="button" onClick={refetch} className="font-semibold underline underline-offset-2">{t('common.retry')}</button>
+        </div>
+      )}
+
       <div className="relative">
         <span className="material-symbols-outlined text-on-surface-variant text-[18px] absolute left-3 top-1/2 -translate-y-1/2">search</span>
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          aria-label={t('nodes.searchPlaceholder')}
           placeholder={t('nodes.searchPlaceholder')}
           className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface outline-none focus:border-primary"
         />
       </div>
 
       {loading && !nodes ? (
-        <div className="p-8 text-center text-xs text-on-surface-variant">{t('common.loading')}</div>
+        <div className="space-y-3" aria-label={t('common.loading')}>
+          {[0, 1, 2].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl border border-outline-variant bg-surface-container-low" />)}
+        </div>
+      ) : !Array.isArray(nodes) ? (
+        <div className="tonal-card p-8 rounded-2xl text-center text-xs text-on-surface-variant">{t('common.connectionError')}</div>
       ) : nodeList.length === 0 ? (
         <div className="tonal-card p-8 rounded-2xl text-center text-xs text-on-surface-variant">{t('nodes.noNodes')}</div>
       ) : (
-        <div className="tonal-card rounded-2xl overflow-hidden">
+      <div className="overflow-hidden border-y border-outline-variant/80">
           <div className="md:hidden divide-y divide-outline-variant">
             {nodeList.map((n) => {
               const online = isNodeOnline(n.last_seen)
@@ -189,7 +202,7 @@ export function NodesView() {
                   key={n.node_id}
                   type="button"
                   onClick={() => navigate(`/nodes/${n.node_id}`)}
-                  className="w-full text-left p-4 flex items-center justify-between gap-3"
+                       className="data-row w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-surface-container-low"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -223,8 +236,11 @@ export function NodesView() {
                   return (
                     <tr
                       key={n.node_id}
+                      tabIndex={0}
+                      aria-label={n.name || n.node_id}
                       onClick={() => navigate(`/nodes/${n.node_id}`)}
-                      className="hover:bg-surface-container-low cursor-pointer transition-colors"
+                      onKeyDown={(event) => { if (event.key === 'Enter') navigate(`/nodes/${n.node_id}`) }}
+                      className="data-row hover:bg-surface-container-low cursor-pointer transition-colors focus-visible:bg-surface-container-low"
                     >
                       <td className="py-3.5 px-5 font-mono font-medium text-on-surface">{n.name || n.node_id}</td>
                       <td className="py-3.5 px-4">

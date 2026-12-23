@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@500;600;700;800&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -5,140 +6,233 @@
 @layer base {
   :root {
     color-scheme: light;
-    --color-background: 248 250 252;
-    --color-on-background: 51 65 85;
-    --color-surface: 248 250 252;
-    --color-surface-dim: 241 245 249;
-    --color-surface-bright: 255 255 255;
-    --color-surface-tint: 29 78 216;
-    --color-surface-variant: 226 232 240;
-    --color-surface-container-lowest: 255 255 255;
-    --color-surface-container-low: 241 245 249;
-    --color-surface-container: 226 232 240;
-    --color-surface-container-high: 203 213 225;
-    --color-surface-container-highest: 148 163 184;
-    --color-on-surface: 15 23 42;
-    --color-on-surface-variant: 71 85 105;
-    --color-inverse-surface: 30 41 59;
-    --color-inverse-on-surface: 248 250 252;
-    --color-inverse-primary: 183 196 255;
-    --color-outline: 148 163 184;
-    --color-outline-variant: 226 232 240;
-    --color-primary: 29 78 216;
-    --color-on-primary: 255 255 255;
-    --color-primary-container: 219 234 254;
-    --color-on-primary-container: 30 58 138;
-    --color-secondary: 71 85 105;
-    --color-on-secondary: 255 255 255;
-    --color-secondary-container: 226 232 240;
-    --color-on-secondary-container: 30 41 59;
-    --color-tertiary: 180 83 9;
-    --color-on-tertiary: 255 255 255;
-    --color-tertiary-container: 254 243 199;
-    --color-on-tertiary-container: 120 53 15;
-    --color-error: 185 28 28;
-    --color-on-error: 255 255 255;
-    --color-error-container: 254 226 226;
-    --color-on-error-container: 127 29 29;
-    --color-success: 21 128 61;
-    --color-success-container: 220 252 231;
+    --color-background: 243 244 239;
+    --color-on-background: 29 43 42;
+    --color-surface: 243 244 239;
+    --color-surface-dim: 232 235 229;
+    --color-surface-bright: 251 251 247;
+    --color-surface-tint: 24 91 82;
+    --color-surface-variant: 224 231 224;
+    --color-surface-container-lowest: 251 251 247;
+    --color-surface-container-low: 238 241 234;
+    --color-surface-container: 229 234 226;
+    --color-surface-container-high: 218 227 218;
+    --color-surface-container-highest: 202 216 207;
+    --color-on-surface: 29 43 42;
+    --color-on-surface-variant: 85 105 98;
+    --color-inverse-surface: 27 47 45;
+    --color-inverse-on-surface: 240 245 237;
+    --color-inverse-primary: 166 218 197;
+    --color-outline: 117 139 128;
+    --color-outline-variant: 206 218 207;
+    --color-primary: 24 91 82;
+    --color-on-primary: 248 251 246;
+    --color-primary-container: 207 231 215;
+    --color-on-primary-container: 22 66 58;
+    --color-secondary: 79 105 96;
+    --color-on-secondary: 251 252 247;
+    --color-secondary-container: 220 232 222;
+    --color-on-secondary-container: 43 69 60;
+    --color-tertiary: 157 91 55;
+    --color-on-tertiary: 255 250 244;
+    --color-tertiary-container: 247 225 203;
+    --color-on-tertiary-container: 96 53 28;
+    --color-error: 163 63 55;
+    --color-on-error: 255 250 248;
+    --color-error-container: 249 222 215;
+    --color-on-error-container: 111 37 33;
+    --color-success: 39 113 80;
+    --color-success-container: 213 238 224;
+    --font-display: 'Manrope', sans-serif;
+    --font-body: 'DM Sans', sans-serif;
+    --font-code: 'IBM Plex Mono', monospace;
   }
 
   html.dark {
     color-scheme: dark;
-    --color-background: 26 28 30;
-    --color-on-background: 176 177 184;
-    --color-surface: 26 28 30;
-    --color-surface-dim: 26 28 30;
-    --color-surface-bright: 55 58 59;
-    --color-surface-tint: 183 196 255;
-    --color-surface-variant: 30 32 34;
-    --color-surface-container-lowest: 20 22 23;
-    --color-surface-container-low: 30 32 34;
-    --color-surface-container: 34 36 37;
-    --color-surface-container-high: 40 42 43;
-    --color-surface-container-highest: 50 53 54;
-    --color-on-surface: 200 201 208;
-    --color-on-surface-variant: 158 159 174;
-    --color-inverse-surface: 225 227 228;
-    --color-inverse-on-surface: 46 49 50;
-    --color-inverse-primary: 33 81 218;
-    --color-outline: 58 59 68;
-    --color-outline-variant: 42 43 52;
-    --color-primary: 183 196 255;
-    --color-on-primary: 0 38 130;
-    --color-primary-container: 29 78 216;
-    --color-on-primary-container: 202 211 255;
-    --color-secondary: 200 198 197;
-    --color-on-secondary: 49 48 48;
-    --color-secondary-container: 71 71 70;
-    --color-on-secondary-container: 183 181 180;
-    --color-tertiary: 255 181 156;
-    --color-on-tertiary: 92 25 0;
-    --color-tertiary-container: 167 52 0;
-    --color-on-tertiary-container: 255 201 183;
-    --color-error: 255 180 171;
-    --color-on-error: 105 0 5;
-    --color-error-container: 147 0 10;
-    --color-on-error-container: 255 218 214;
-    --color-success: 74 222 128;
-    --color-success-container: 20 83 45;
+    --color-background: 21 35 35;
+    --color-on-background: 220 232 223;
+    --color-surface: 21 35 35;
+    --color-surface-dim: 21 35 35;
+    --color-surface-bright: 45 64 61;
+    --color-surface-tint: 157 209 188;
+    --color-surface-variant: 35 53 50;
+    --color-surface-container-lowest: 17 29 30;
+    --color-surface-container-low: 25 42 41;
+    --color-surface-container: 32 50 48;
+    --color-surface-container-high: 42 62 57;
+    --color-surface-container-highest: 54 74 67;
+    --color-on-surface: 220 232 223;
+    --color-on-surface-variant: 171 194 181;
+    --color-inverse-surface: 220 232 223;
+    --color-inverse-on-surface: 35 52 49;
+    --color-inverse-primary: 24 91 82;
+    --color-outline: 124 155 142;
+    --color-outline-variant: 57 81 73;
+    --color-primary: 157 209 188;
+    --color-on-primary: 17 58 49;
+    --color-primary-container: 35 92 78;
+    --color-on-primary-container: 202 235 217;
+    --color-secondary: 178 208 193;
+    --color-on-secondary: 35 57 49;
+    --color-secondary-container: 54 79 68;
+    --color-on-secondary-container: 199 223 208;
+    --color-tertiary: 233 177 137;
+    --color-on-tertiary: 77 42 23;
+    --color-tertiary-container: 111 67 40;
+    --color-on-tertiary-container: 248 215 190;
+    --color-error: 239 162 148;
+    --color-on-error: 80 25 21;
+    --color-error-container: 112 42 36;
+    --color-on-error-container: 255 220 212;
+    --color-success: 138 210 171;
+    --color-success-container: 35 83 61;
   }
 
-  * {
-    box-sizing: border-box;
-  }
-  html {
-    background-color: rgb(var(--color-background));
-  }
+  * { box-sizing: border-box; }
+  html { background: rgb(var(--color-background)); scroll-behavior: smooth; }
   body {
-    background-color: rgb(var(--color-background));
+    margin: 0;
     color: rgb(var(--color-on-background));
-    font-family: 'Inter', system-ui, sans-serif;
+    background:
+      radial-gradient(ellipse at 86% 0%, rgb(var(--color-primary) / .045), transparent 36rem),
+      rgb(var(--color-background));
+    font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    margin: 0;
   }
-  ::selection {
-    background-color: rgb(var(--color-primary-container));
-    color: rgb(var(--color-on-primary-container));
-  }
+  button, input, select, textarea { font: inherit; }
+  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 3px solid rgb(var(--color-primary) / .62); outline-offset: 3px; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: rgb(var(--color-primary-container)); color: rgb(var(--color-on-primary-container)); }
+  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -.035em; }
 }
 
 @layer components {
-  .glass-card {
-    @apply bg-surface-container-lowest border border-outline-variant;
-    box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  .glass-card, .tonal-card {
+    background: rgb(var(--color-surface-container-lowest) / .86);
+    border: 1px solid rgb(var(--color-outline-variant) / .82);
+    box-shadow: 0 1px 2px rgb(34 57 47 / .025), 0 12px 32px rgb(34 57 47 / .035);
+    backdrop-filter: blur(14px);
   }
-
-  .tonal-card {
-    @apply bg-surface-container-lowest border border-outline-variant;
-    box-shadow: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  .tonal-card { border-radius: 1.15rem; }
+  .tonal-card .tonal-card,
+  .tonal-card .glass-card {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
   }
+  .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
+  .custom-scrollbar::-webkit-scrollbar-track { background: rgb(var(--color-surface-container-lowest)); }
+  .custom-scrollbar::-webkit-scrollbar-thumb { background: rgb(var(--color-outline-variant)); border-radius: 9px; }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgb(var(--color-outline)); }
+  .pulse-red { animation: pulse-soft 2s infinite; }
 }
 
 @layer utilities {
-  .custom-scrollbar::-webkit-scrollbar {
-    width: 4px;
-    height: 4px;
-  }
-  .custom-scrollbar::-webkit-scrollbar-track {
-    background: rgb(var(--color-surface-container-lowest));
-  }
-  .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgb(var(--color-outline-variant));
-    border-radius: 2px;
-  }
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgb(var(--color-outline));
-  }
+  .font-display { font-family: var(--font-display); }
+  .font-mono { font-family: var(--font-code); }
+}
 
-  .pulse-red {
-    animation: pulse-red 2s infinite;
-  }
+@keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
 
-  @keyframes pulse-red {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.4; }
-  }
+@media (prefers-reduced-motion: no-preference) {
+  main > * { animation: rise-in .32s cubic-bezier(.2,.7,.2,1) both; }
+  button, a { transition: background-color .18s ease, color .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+  button:not(:disabled):active { transform: scale(.985); }
+  input, select, textarea { transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease; }
+  input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgb(var(--color-primary) / .1); }
+  tbody tr { transition: background-color .16s ease; }
+  .tonal-card:hover { border-color: rgb(var(--color-outline-variant)); }
+  a:focus-visible, button:focus-visible { border-radius: .65rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+@media (max-width: 767px) {
+  body { font-size: 14px; }
+  main { min-width: 0; }
+  .mobile-nav-safe { padding-bottom: max(env(safe-area-inset-bottom), 8px); }
+}
+
+/* Product surfaces favor grouping by rhythm and rules over nested containers. */
+.dashboard-metric {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.dashboard-metric + .dashboard-metric {
+  border-left: 1px solid rgb(var(--color-outline-variant) / .75) !important;
+}
+.surface-list > * + * { border-top: 1px solid rgb(var(--color-outline-variant) / .72); }
+.quiet-surface {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.data-row:hover { background: rgb(var(--color-primary) / .045); }
+.approval-record .glass-card {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding-inline: 0 !important;
+}
+.incident-view > .tonal-card,
+.incident-view > div.grid > .tonal-card {
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.incident-view > .tonal-card { border-bottom: 1px solid rgb(var(--color-outline-variant) / .8); }
+.incident-view > div.grid > .tonal-card + .tonal-card { border-left: 1px solid rgb(var(--color-outline-variant) / .75); }
+.assistant-shell > .tonal-card {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.settings-view section.tonal-card {
+  border-color: transparent;
+  border-bottom: 1px solid rgb(var(--color-outline-variant) / .8);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.enroll-view input:focus-visible,
+.assistant-shell input:focus-visible,
+.settings-view input:focus-visible,
+.settings-view select:focus-visible {
+  border-color: rgb(var(--color-primary));
+}
+@media (max-width: 1023px) {
+  .dashboard-metric:nth-child(odd) { border-left: 0 !important; }
+}
+.logs-metrics .dashboard-metric:nth-child(odd) {
+  border-left: 1px solid rgb(var(--color-outline-variant) / .75) !important;
+}
+.logs-metrics .dashboard-metric:first-child { border-left: 0 !important; }
+.chat-panel { min-height: 0; }
+body.chat-drawer-open { overflow: hidden; }
+.chat-history > summary::-webkit-details-marker { display: none; }
+.chat-history > summary::marker { content: ''; }
+.chat-history[open] > summary { color: rgb(var(--color-primary)); }
+.incident-disclosure > summary::-webkit-details-marker { display: none; }
+.incident-disclosure > summary::marker { content: ''; }
+.incident-disclosure-chevron { transition: transform 180ms ease; }
+.incident-disclosure[open] .incident-disclosure-chevron { transform: rotate(180deg); }
+.chat-assistant-message { overflow-wrap: anywhere; }
+.chat-panel textarea { scrollbar-width: thin; }
+.chat-panel textarea:focus { box-shadow: none; }
+.chat-panel button:focus-visible,
+.chat-history summary:focus-visible { outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .incident-disclosure-chevron { transition: none; }
+}
+@media (max-width: 767px) {
+  .incident-view > div.grid > .tonal-card + .tonal-card { border-left: 0; border-top: 1px solid rgb(var(--color-outline-variant) / .75); }
 }

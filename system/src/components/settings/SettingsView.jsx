@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { useTheme } from '../../contexts/ThemeContext'
 import { useI18n } from '../../contexts/I18nContext'
-import { api, getApiBase } from '../../lib/api'
+import { api, getApiEndpointLabel } from '../../lib/api'
 import { copyToClipboard } from '../../lib/clipboard'
 import { clearRegisteredDevice, getRegisteredDeviceId } from '../../lib/deviceKey'
 import { AIIcon } from '../shared/AIIcon'
@@ -221,7 +221,7 @@ export function SettingsView() {
   const aiUsesLegacyZen = /opencode\.ai\/zen(\/|$)/i.test(aiBaseUrl.trim())
 
   return (
-    <div className="max-w-[1100px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 space-y-6">
+    <div className="settings-view max-w-[1100px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 space-y-6">
       <div>
         <h1 className="text-2xl md:text-3xl font-bold text-on-surface tracking-tight">{t('settings.title')}</h1>
         <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">{t('settings.subtitle')}</p>
@@ -691,7 +691,9 @@ export function SettingsView() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant">
                   <div className="text-xs text-on-surface-variant">{t('settings.serverEndpoint')}</div>
-                  <div className="text-sm font-mono text-on-surface mt-1 break-all">{getApiBase()}</div>
+                  <div className="text-sm font-mono text-on-surface mt-1 break-all">
+                    {getApiEndpointLabel() || t('common.unknown')}
+                  </div>
                 </div>
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant">
                   <div className="text-xs text-on-surface-variant">{t('settings.registrationPolicy')}</div>

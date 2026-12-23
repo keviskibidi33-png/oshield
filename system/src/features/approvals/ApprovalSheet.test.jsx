@@ -14,7 +14,7 @@ describe('ApprovalSheet', () => {
   })
 
   it('requires 6-digit TOTP for high-risk actions', async () => {
-    render(
+    const { container } = render(
       <I18nProvider>
         <ApprovalSheet
           incident={{
@@ -27,6 +27,10 @@ describe('ApprovalSheet', () => {
         />
       </I18nProvider>
     )
+    expect(container.querySelector('.approval-sheet')).toBeInTheDocument()
+    expect(container.querySelector('.glass-card')).toBeNull()
+    expect(container.querySelector('.tonal-card')).toBeNull()
+    expect(screen.getByText(/"vmid": "100"/)).toBeInTheDocument()
     expect(screen.getByText(/Riesgo Alto/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Aprobar y Ejecutar/i }))
     expect(await screen.findByText(/código TOTP de 6 dígitos/i)).toBeInTheDocument()
@@ -48,6 +52,25 @@ describe('ApprovalSheet', () => {
       </I18nProvider>
     )
     expect(screen.getByText(/límite de 3 intentos HITL/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Aprobar y Ejecutar/i })).not.toBeInTheDocument()
+  })
+
+  it('does not offer approval for a cancelled incident', () => {
+    render(
+      <I18nProvider>
+        <ApprovalSheet
+          incident={{
+            id: 'inc_cancelled',
+            node_id: 'vm100',
+            proposed_action: 'vm.reboot',
+            proposed_params: { vmid: '100' },
+            manual_only: false,
+            status: 'cancelled',
+          }}
+        />
+      </I18nProvider>
+    )
+    expect(screen.getByText(/ya está cerrado/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Aprobar y Ejecutar/i })).not.toBeInTheDocument()
   })
 })

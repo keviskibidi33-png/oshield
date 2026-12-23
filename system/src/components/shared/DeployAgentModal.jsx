@@ -1,8 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { useI18n } from '../../contexts/I18nContext'
-import { api, getApiBase } from '../../lib/api'
+import { api, getApiServerOrigin } from '../../lib/api'
 import { copyToClipboard } from '../../lib/clipboard'
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`
+}
 
 export function DeployAgentModal({ open, onClose }) {
   const { t } = useI18n()
@@ -13,10 +17,28 @@ export function DeployAgentModal({ open, onClose }) {
   const [token, setToken] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const isOpenRef = useRef(open)
 
-  const serverOrigin = getApiBase().startsWith('http')
-    ? getApiBase().replace(/\/v1$/, '')
-    : window.location.origin
+  useEffect(() => {
+    isOpenRef.current = open
+    if (!open) {
+      setToken('')
+      setCopied(false)
+      setCopyError('')
+      setError('')
+      setLoading(false)
+    }
+  }, [open])
+
+  function closeModal() {
+    setToken('')
+    setCopied(false)
+    setCopyError('')
+    setError('')
+    onClose?.()
+  }
+
+  const serverOrigin = getApiServerOrigin()
 
   async function generateToken() {
     const id = nodeId.trim()
@@ -27,17 +49,19 @@ export function DeployAgentModal({ open, onClose }) {
     setLoading(true)
     try {
       const res = await api.post(`/nodes/${encodeURIComponent(id)}/token`, {})
-      setToken(res.token || '')
+      if (isOpenRef.current) setToken(res.token || '')
     } catch (e) {
-      setToken('')
-      setError(e.message || t('deploy.tokenError'))
+      if (isOpenRef.current) {
+        setToken('')
+        setError(e.message || t('deploy.tokenError'))
+      }
     } finally {
-      setLoading(false)
+      if (isOpenRef.current) setLoading(false)
     }
   }
 
   const command = token
-    ? `curl -fsSL -H "Authorization: Bearer ${token}" "${serverOrigin}/v1/agent/install.sh" | OZY_CLIENT_TOKEN="${token}" OZY_SERVER_URL="${serverOrigin}" sudo -E bash -s -- --mode ${mode} --node "${nodeId.trim()}" --server "${serverOrigin}"`
+    ? `curl -fsSL -H ${shellQuote(`Authorization: Bearer ${token}`)} ${shellQuote(`${serverOrigin}/v1/agent/install.sh`)} | OZY_CLIENT_TOKEN=${shellQuote(token)} OZY_SERVER_URL=${shellQuote(serverOrigin)} sudo -E bash -s -- --mode ${mode} --node ${shellQuote(nodeId.trim())} --server ${shellQuote(serverOrigin)}`
     : ''
 
   const handleCopy = async () => {
@@ -53,7 +77,7 @@ export function DeployAgentModal({ open, onClose }) {
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={t('nav.deployNode')}>
+    <Modal open={open} onClose={closeModal} title={t('nav.deployNode')}>
       <div className="space-y-4">
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-on-surface-variant" htmlFor="deploy-node-id">

@@ -1,18 +1,43 @@
 import { Capacitor } from '@capacitor/core'
 
-const DEFAULT_TAILNET_SERVER = 'https://ubuntu-geofal.tailcbb84a.ts.net/v1'
-const DEFAULT_PVE_BREAKGLASS = 'https://pve.tailcbb84a.ts.net:8443'
-
 export function getApiBase() {
-  const override = localStorage.getItem('ozyshield_server_url')
+  const override = localStorage.getItem('ozyshield_server_url')?.trim()
   if (override) return override.replace(/\/+$/, '')
-  if (import.meta.env.VITE_API_BASE_URL) return import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '')
-  if (Capacitor.isNativePlatform()) return DEFAULT_TAILNET_SERVER
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim()
+  if (configured) return configured.replace(/\/+$/, '')
+  if (Capacitor.isNativePlatform()) return ''
   return '/v1'
 }
 
+export function getApiEndpointLabel() {
+  const base = getApiBase()
+  if (!base) return ''
+  try {
+    const url = new URL(base, window.location.origin)
+    return base.startsWith('/') ? url.pathname : `${url.origin}${url.pathname}`
+  } catch {
+    return ''
+  }
+}
+
+export function getApiServerOrigin() {
+  const base = getApiBase()
+  if (!base) return ''
+  try {
+    const url = new URL(base, window.location.origin)
+    const serverPath = url.pathname.replace(/\/v1\/?$/, '').replace(/\/+$/, '')
+    return `${url.origin}${serverPath}`
+  } catch {
+    return ''
+  }
+}
+
 export function getBreakglassBase() {
-  return (localStorage.getItem('ozyshield_pve_url') || import.meta.env.VITE_PVE_BREAKGLASS_URL || DEFAULT_PVE_BREAKGLASS).replace(/\/+$/, '')
+  const configured =
+    localStorage.getItem('ozyshield_pve_url')?.trim() ||
+    import.meta.env.VITE_PVE_BREAKGLASS_URL?.trim() ||
+    ''
+  return configured.replace(/\/+$/, '')
 }
 
 function getAccessToken() {
@@ -86,10 +111,12 @@ async function request(method, path, body, retry = true, timeoutMs = 4000) {
   const token = getAccessToken()
   const headers = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
+  const base = getApiBase()
+  if (!base) throw new Error('API_BASE_URL_REQUIRED')
 
   let r
   try {
-    r = await fetchWithTimeout(`${getApiBase()}${path}`, {
+    r = await fetchWithTimeout(`${base}${path}`, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -131,7 +158,9 @@ export const api = {
 
 export async function checkServerHealth(timeoutMs = 4000) {
   try {
-    const r = await fetchWithTimeout(`${getApiBase()}/health`, { method: 'GET' }, timeoutMs)
+    const base = getApiBase()
+    if (!base) return false
+    const r = await fetchWithTimeout(`${base}/health`, { method: 'GET' }, timeoutMs)
     return r.ok
   } catch {
     return false
@@ -140,12 +169,16 @@ export async function checkServerHealth(timeoutMs = 4000) {
 
 export const pveContingencyApi = {
   async getStatus() {
-    const r = await fetchWithTimeout(`${getBreakglassBase()}/status`, { method: 'GET' }, 4000)
+    const base = getBreakglassBase()
+    if (!base) throw new Error('BREAKGLASS_URL_REQUIRED')
+    const r = await fetchWithTimeout(`${base}/status`, { method: 'GET' }, 4000)
     if (!r.ok) throw new Error(`pve status failed: ${r.status}`)
     return r.json()
   },
   async sendAction({ payload_b64, sig_b64, totp_code }) {
-    const r = await fetchWithTimeout(`${getBreakglassBase()}/action`, {
+    const base = getBreakglassBase()
+    if (!base) throw new Error('BREAKGLASS_URL_REQUIRED')
+    const r = await fetchWithTimeout(`${base}/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ payload_b64, sig_b64, totp_code }),

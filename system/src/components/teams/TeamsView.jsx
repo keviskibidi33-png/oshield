@@ -50,7 +50,7 @@ export function TeamsView() {
       </div>
 
       {isOwner && (
-        <form onSubmit={handleCreate} className="tonal-card p-4 rounded-2xl flex flex-col sm:flex-row gap-3">
+        <form onSubmit={handleCreate} className="flex flex-col gap-3 border-b border-outline-variant/80 py-4 sm:flex-row">
           <input
             type="text"
             value={name}
@@ -74,16 +74,16 @@ export function TeamsView() {
       ) : teamList.length === 0 ? (
         <div className="tonal-card p-8 rounded-2xl text-center text-xs text-on-surface-variant">{t('teams.noTeams')}</div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="divide-y divide-outline-variant/80 border-y border-outline-variant/80">
           {teamList.map((team) => {
             const teamIncs = incList.filter((i) => i.assigned_team === team.name)
             const active = teamIncs.filter((i) => i.status !== 'resolved' && i.status !== 'annulled' && i.status !== 'rejected').length
             const resolved = teamIncs.filter((i) => i.status === 'resolved').length
             return (
-              <div key={team.id} className="tonal-card p-5 rounded-2xl space-y-4">
+              <div key={team.id} className="py-5 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
+                    <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                       <span className="material-symbols-outlined">group</span>
                     </div>
                     <div>
@@ -98,14 +98,14 @@ export function TeamsView() {
                       type="button"
                       onClick={() => handleDelete(team.id)}
                       aria-label={t('teams.delete')}
-                      className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/20"
+                      className="grid min-h-10 min-w-10 place-items-center rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/20 focus-visible:ring-2 focus-visible:ring-error/40"
                     >
                       <span className="material-symbols-outlined text-[18px]">delete</span>
                     </button>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-outline-variant text-xs">
+                <div className="grid grid-cols-2 gap-2 pt-3 border-t border-outline-variant/70 text-xs">
                   <div className="flex items-center gap-1.5 text-on-surface-variant">
                     <span className="material-symbols-outlined text-[16px] text-error">warning</span>
                     <span>{t('teams.activeIncidents')}: <strong className="text-on-surface">{active}</strong></span>
