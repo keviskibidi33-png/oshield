@@ -1,0 +1,191 @@
+package db
+
+import (
+	"context"
+	"math"
+	"strings"
+	"time"
+)
+
+// DiskTelemetry is a bounded read-only filesystem capacity sample exposed by a node.
+type DiskTelemetry struct {
+	Path        string  `json:"path"`
+	TotalBytes  uint64  `json:"total_bytes"`
+	UsedBytes   uint64  `json:"used_bytes"`
+	UsedPercent float64 `json:"used_percent"`
+}
+
+// TemperatureTelemetry is a bounded read-only thermal sensor sample in Celsius.
+type TemperatureTelemetry struct {
+	Zone    string  `json:"zone"`
+	Label   string  `json:"label,omitempty"`
+	Celsius float64 `json:"celsius"`
+}
+
+// NodeTelemetry is the normalized, secret-free host telemetry reported by ozyagent.
+type NodeTelemetry struct {
+	CollectedAt       time.Time              `json:"collected_at"`
+	Hostname          string                 `json:"hostname,omitempty"`
+	Kernel            string                 `json:"kernel,omitempty"`
+	UptimeSeconds     int64                  `json:"uptime_seconds,omitempty"`
+	Load1             float64                `json:"load1,omitempty"`
+	Load5             float64                `json:"load5,omitempty"`
+	Load15            float64                `json:"load15,omitempty"`
+	CPUUsagePercent   float64                `json:"cpu_usage_percent,omitempty"`
+	MemoryTotalBytes  uint64                 `json:"memory_total_bytes,omitempty"`
+	MemoryUsedBytes   uint64                 `json:"memory_used_bytes,omitempty"`
+	MemoryUsedPercent float64                `json:"memory_used_percent,omitempty"`
+	SwapUsedPercent   float64                `json:"swap_used_percent,omitempty"`
+	Disks             []DiskTelemetry        `json:"disks,omitempty"`
+	Temperatures      []TemperatureTelemetry `json:"temperatures,omitempty"`
+	FailedUnits       []string               `json:"failed_units,omitempty"`
+	SystemState       string                 `json:"system_state,omitempty"`
+}
+
+// NormalizeNodeTelemetry bounds and sanitizes agent-reported telemetry before persistence or API exposure.
+func NormalizeNodeTelemetry(t NodeTelemetry) NodeTelemetry {
+	now := time.Now().UTC()
+	out := NodeTelemetry{
+		CollectedAt:       now,
+		Hostname:          sanitizeTelemetryText(t.Hostname, 64),
+		Kernel:            sanitizeTelemetryText(t.Kernel, 64),
+		UptimeSeconds:     clampInt64(t.UptimeSeconds, 0, 10*365*24*3600),
+		Load1:             clampFloat(t.Load1, 0, 100000),
+		Load5:             clampFloat(t.Load5, 0, 100000),
+		Load15:            clampFloat(t.Load15, 0, 100000),
+		CPUUsagePercent:   roundTelemetry(clampFloat(t.CPUUsagePercent, 0, 100)),
+		MemoryTotalBytes:  t.MemoryTotalBytes,
+		MemoryUsedPercent: roundTelemetry(clampFloat(t.MemoryUsedPercent, 0, 100)),
+		SwapUsedPercent:   roundTelemetry(clampFloat(t.SwapUsedPercent, 0, 100)),
+		SystemState:       normalizeSystemState(t.SystemState),
+	}
+	if !t.CollectedAt.IsZero() && math.Abs(now.Sub(t.CollectedAt).Hours()) <= 24 {
+		out.CollectedAt = t.CollectedAt.UTC()
+	}
+	used := t.MemoryUsedBytes
+	if out.MemoryTotalBytes > 0 && used > out.MemoryTotalBytes {
+		used = out.MemoryTotalBytes
+	}
+	out.MemoryUsedBytes = used
+	if out.MemoryTotalBytes > 0 && out.MemoryUsedBytes > 0 {
+		out.MemoryUsedPercent = roundTelemetry(float64(out.MemoryUsedBytes) / float64(out.MemoryTotalBytes) * 100)
+	}
+
+	for _, d := range t.Disks {
+		if len(out.Disks) >= 16 {
+			break
+		}
+		path := sanitizeTelemetryText(d.Path, 128)
+		if path == "" || d.TotalBytes == 0 {
+			continue
+		}
+		usedBytes := d.UsedBytes
+		if usedBytes > d.TotalBytes {
+			usedBytes = d.TotalBytes
+		}
+		pct := roundTelemetry(float64(usedBytes) / float64(d.TotalBytes) * 100)
+		out.Disks = append(out.Disks, DiskTelemetry{
+			Path:        path,
+			TotalBytes:  d.TotalBytes,
+			UsedBytes:   usedBytes,
+			UsedPercent: pct,
+		})
+	}
+
+	for _, temp := range t.Temperatures {
+		if len(out.Temperatures) >= 24 {
+			break
+		}
+		zone := sanitizeTelemetryText(temp.Zone, 64)
+		if zone == "" || math.IsNaN(temp.Celsius) || math.IsInf(temp.Celsius, 0) {
+			continue
+		}
+		celsius := clampFloat(temp.Celsius, -100, 200)
+		out.Temperatures = append(out.Temperatures, TemperatureTelemetry{
+			Zone:    zone,
+			Label:   sanitizeTelemetryText(temp.Label, 48),
+			Celsius: roundTelemetry(celsius),
+		})
+	}
+
+	seenUnits := make(map[string]struct{})
+	for _, unit := range t.FailedUnits {
+		if len(out.FailedUnits) >= 20 {
+			break
+		}
+		clean := sanitizeTelemetryText(unit, 96)
+		if clean == "" {
+			continue
+		}
+		if _, dup := seenUnits[clean]; dup {
+			continue
+		}
+		seenUnits[clean] = struct{}{}
+		out.FailedUnits = append(out.FailedUnits, clean)
+	}
+	return out
+}
+
+func sanitizeTelemetryText(s string, maxLen int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > maxLen {
+		s = strings.TrimSpace(s[:maxLen])
+	}
+	return s
+}
+
+func normalizeSystemState(state string) string {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "running", "degraded", "starting", "maintenance", "stopping", "offline":
+		return strings.ToLower(strings.TrimSpace(state))
+	default:
+		return "unknown"
+	}
+}
+
+func clampFloat(v, min, max float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+func clampInt64(v, min, max int64) int64 {
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+func roundTelemetry(v float64) float64 {
+	return math.Round(v*10) / 10
+}
+
+// UpdateNodeTelemetry stores the latest normalized telemetry snapshot for a node.
+func (ms *MemoryStore) UpdateNodeTelemetry(_ context.Context, nodeID string, tel NodeTelemetry) error {
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	n, ok := ms.nodes[nodeID]
+	if !ok {
+		n = Node{NodeID: nodeID, Name: nodeID, Services: map[string]string{}, LastSeen: time.Now().UTC()}
+	}
+	tel = NormalizeNodeTelemetry(tel)
+	n.Telemetry = &tel
+	ms.nodes[nodeID] = n
+	return nil
+}

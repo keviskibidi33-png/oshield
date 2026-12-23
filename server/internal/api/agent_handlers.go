@@ -16,12 +16,13 @@ import (
 // Heartbeat updates node liveness, agent version, mode, and reported allowlist.
 func (api *ServerAPI) Heartbeat(w http.ResponseWriter, r *http.Request) {
 	type HeartbeatPayload struct {
-		NodeID        string          `json:"node_id"`
-		AgentVersion  string          `json:"agent_version"`
-		UptimeSeconds int64           `json:"uptime_seconds"`
-		Mode          string          `json:"mode"`
-		AllowlistHash string          `json:"allowlist_hash"`
-		Allowlist     json.RawMessage `json:"allowlist,omitempty"`
+		NodeID        string            `json:"node_id"`
+		AgentVersion  string            `json:"agent_version"`
+		UptimeSeconds int64             `json:"uptime_seconds"`
+		Mode          string            `json:"mode"`
+		AllowlistHash string            `json:"allowlist_hash"`
+		Allowlist     json.RawMessage   `json:"allowlist,omitempty"`
+		Telemetry     *db.NodeTelemetry `json:"telemetry,omitempty"`
 	}
 	var p HeartbeatPayload
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
@@ -41,6 +42,12 @@ func (api *ServerAPI) Heartbeat(w http.ResponseWriter, r *http.Request) {
 	if err := api.Store.TouchNodeHeartbeat(r.Context(), p.NodeID, p.AgentVersion, p.Mode, p.Allowlist); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "failed to record heartbeat")
 		return
+	}
+	if p.Telemetry != nil {
+		if err := api.Store.UpdateNodeTelemetry(r.Context(), p.NodeID, *p.Telemetry); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "failed to record telemetry")
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

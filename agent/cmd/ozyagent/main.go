@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/ozyshield/ozyshield-agent/internal/filter"
 	"github.com/ozyshield/ozyshield-agent/internal/heartbeat"
 	"github.com/ozyshield/ozyshield-agent/internal/monitor"
+	"github.com/ozyshield/ozyshield-agent/internal/telemetry"
 	"github.com/ozyshield/ozyshield-agent/internal/trust"
 	"github.com/ozyshield/ozyshield-agent/internal/watch"
 	"github.com/ozyshield/ozyshield-shared/catalog"
@@ -60,8 +62,16 @@ func main() {
 		slog.Warn("failed to report discovery", "error", err)
 	}
 
-	// 2. Heartbeat every 30s & action long-poll puller
+	// 2. Heartbeat every 30s (with read-only host telemetry) & action long-poll puller
 	hb := heartbeat.NewSender(cfg.ServerURL, cfg.ClientToken, cfg.NodeID, cfg.AgentVersion, cfg.Mode, cfg.AllowlistPath)
+	telCollector := telemetry.NewCollector(cfg.DiskPaths)
+	hb.SetTelemetryProvider(func() json.RawMessage {
+		raw, err := json.Marshal(telCollector.Collect())
+		if err != nil {
+			return nil
+		}
+		return raw
+	})
 	go hb.Run(ctx, heartbeat.DefaultInterval)
 
 	puller := actions.NewPuller(cfg.ServerURL, cfg.ClientToken, cfg.NodeID, "/etc/ozyshield/trusted_devices.d", cfg.DockerProxyURL)

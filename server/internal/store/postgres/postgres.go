@@ -138,7 +138,7 @@ func (s *Store) ListNodes() ([]db.Node, error) {
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT node_id, name, os, platform, cpu_count, services, allowlist, agent_version, mode, last_seen
+		SELECT node_id, name, os, platform, cpu_count, services, allowlist, telemetry, agent_version, mode, last_seen
 		FROM nodes ORDER BY last_seen DESC
 	`)
 	if err != nil {
@@ -149,12 +149,13 @@ func (s *Store) ListNodes() ([]db.Node, error) {
 	var out []db.Node
 	for rows.Next() {
 		var n db.Node
-		var svcJSON, allowJSON []byte
-		if err := rows.Scan(&n.NodeID, &n.Name, &n.OS, &n.Platform, &n.CPUCount, &svcJSON, &allowJSON, &n.AgentVersion, &n.Mode, &n.LastSeen); err != nil {
+		var svcJSON, allowJSON, telJSON []byte
+		if err := rows.Scan(&n.NodeID, &n.Name, &n.OS, &n.Platform, &n.CPUCount, &svcJSON, &allowJSON, &telJSON, &n.AgentVersion, &n.Mode, &n.LastSeen); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(svcJSON, &n.Services)
 		n.Allowlist = allowJSON
+		n.Telemetry = decodeNodeTelemetry(telJSON)
 		out = append(out, n)
 	}
 	return out, rows.Err()
@@ -389,6 +390,31 @@ func (s *Store) TouchNodeHeartbeat(ctx context.Context, nodeID, version, mode st
 			last_seen = NOW()
 	`, nodeID, version, mode, string(allowlistJSON))
 	return err
+}
+
+// UpdateNodeTelemetry persists the latest normalized read-only node telemetry.
+func (s *Store) UpdateNodeTelemetry(ctx context.Context, nodeID string, telemetry db.NodeTelemetry) error {
+	raw, err := json.Marshal(db.NormalizeNodeTelemetry(telemetry))
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `UPDATE nodes SET telemetry = $2::jsonb WHERE node_id = $1`, nodeID, string(raw))
+	return err
+}
+
+func decodeNodeTelemetry(raw []byte) *db.NodeTelemetry {
+	if len(raw) == 0 || string(raw) == "{}" || string(raw) == "null" {
+		return nil
+	}
+	var tel db.NodeTelemetry
+	if err := json.Unmarshal(raw, &tel); err != nil {
+		return nil
+	}
+	if tel.CollectedAt.IsZero() {
+		return nil
+	}
+	normalized := db.NormalizeNodeTelemetry(tel)
+	return &normalized
 }
 
 // UpsertIncidentByFingerprint deduplicates active incidents sharing the same fingerprint.

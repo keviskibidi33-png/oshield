@@ -10,7 +10,7 @@ import (
 	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
-const maxSnapshotBytes = 8192
+const maxSnapshotBytes = 16384
 
 // SnapIncidentSummary holds a sanitized active incident summary for heuristic/LLM assistants.
 type SnapIncidentSummary struct {
@@ -30,10 +30,22 @@ type SnapIncidentSummary struct {
 	LogLine        string            `json:"log_line"`
 }
 
+// SnapNode holds sanitized node metadata and read-only telemetry for AI chat.
+type SnapNode struct {
+	NodeID    string            `json:"node_id"`
+	Name      string            `json:"name"`
+	OS        string            `json:"os"`
+	Mode      string            `json:"mode"`
+	Online    bool              `json:"online"`
+	Services  map[string]string `json:"services"`
+	Telemetry *db.NodeTelemetry `json:"telemetry,omitempty"`
+}
+
 // InfrastructureSnapshot holds sanitized live cluster state for proactive AI chat.
 type InfrastructureSnapshot struct {
 	RawXML          string
 	Allowlists      map[string]catalog.NodeAllowlist
+	Nodes           []SnapNode
 	ActiveIncidents []SnapIncidentSummary
 	NodesTotal      int
 	NodesOnline     int
@@ -48,15 +60,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 
 	now := time.Now().UTC()
 	allowlists := make(map[string]catalog.NodeAllowlist)
-	type snapNode struct {
-		NodeID   string            `json:"node_id"`
-		Name     string            `json:"name"`
-		OS       string            `json:"os"`
-		Mode     string            `json:"mode"`
-		Online   bool              `json:"online"`
-		Services map[string]string `json:"services"`
-	}
-	var snapNodes []snapNode
+	var snapNodes []SnapNode
 	onlineCount := 0
 	for _, n := range nodes {
 		if nodeFilter != "" && n.NodeID != nodeFilter {
@@ -66,13 +70,19 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		if online {
 			onlineCount++
 		}
-		snapNodes = append(snapNodes, snapNode{
-			NodeID:   sanitizeSnapText(n.NodeID, 64),
-			Name:     sanitizeSnapText(n.Name, 64),
-			OS:       sanitizeSnapText(n.OS, 32),
-			Mode:     sanitizeSnapText(n.Mode, 16),
-			Online:   online,
-			Services: n.Services,
+		var telemetry *db.NodeTelemetry
+		if n.Telemetry != nil {
+			normalized := db.NormalizeNodeTelemetry(*n.Telemetry)
+			telemetry = &normalized
+		}
+		snapNodes = append(snapNodes, SnapNode{
+			NodeID:    sanitizeSnapText(n.NodeID, 64),
+			Name:      sanitizeSnapText(n.Name, 64),
+			OS:        sanitizeSnapText(n.OS, 32),
+			Mode:      sanitizeSnapText(n.Mode, 16),
+			Online:    online,
+			Services:  n.Services,
+			Telemetry: telemetry,
 		})
 		al := catalog.NodeAllowlist{
 			Version:            1,
@@ -159,6 +169,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 	return InfrastructureSnapshot{
 		RawXML:          "<INFRASTRUCTURE_SNAPSHOT>\n" + rawStr + "\n</INFRASTRUCTURE_SNAPSHOT>",
 		Allowlists:      allowlists,
+		Nodes:           snapNodes,
 		ActiveIncidents: activeIncs,
 		NodesTotal:      len(snapNodes),
 		NodesOnline:     onlineCount,

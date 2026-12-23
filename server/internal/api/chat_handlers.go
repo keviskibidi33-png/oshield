@@ -289,12 +289,13 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 
 	snap := engine.BuildInfrastructureSnapshot(r.Context(), api.Store, p.NodeID)
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
-		Message:   prompt,
-		Lang:      p.Lang,
-		Model:     p.Model,
-		SessionID: sessionID,
-		History:   history,
-		Snapshot:  snap,
+		Message:             prompt,
+		Lang:                p.Lang,
+		Model:               p.Model,
+		SessionID:           sessionID,
+		IncludeIncidentPlan: true,
+		History:             history,
+		Snapshot:            snap,
 	})
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "assistant unavailable")

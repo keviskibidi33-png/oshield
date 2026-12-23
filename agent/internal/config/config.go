@@ -23,7 +23,7 @@ type Config struct {
 // LoadConfig merges configuration from environment variables and command line flags.
 func LoadConfig() *Config {
 	cfg := &Config{
-		AgentVersion: "0.2.0",
+		AgentVersion: "0.3.0",
 	}
 
 	tokenFlag := flag.String("token", "", "OzyShield Client Token")

@@ -11,6 +11,33 @@ function isNodeOnline(lastSeen) {
   return Date.now() - new Date(lastSeen).getTime() < 90_000
 }
 
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
+  let size = value
+  let idx = 0
+  while (size >= 1024 && idx < units.length - 1) {
+    size /= 1024
+    idx += 1
+  }
+  return idx === 0 ? `${Math.round(size)} ${units[idx]}` : `${size.toFixed(1)} ${units[idx]}`
+}
+
+function formatUptime(seconds) {
+  const total = Math.max(0, Number(seconds) || 0)
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor((total % 86400) / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  if (days > 0) return `${days}d ${hours}h ${mins}m`
+  if (hours > 0) return `${hours}h ${mins}m`
+  return `${mins}m`
+}
+
+function maxTemperature(temperatures) {
+  if (!Array.isArray(temperatures) || temperatures.length === 0) return null
+  return temperatures.reduce((max, item) => (item.celsius > max ? item.celsius : max), temperatures[0].celsius)
+}
+
 export function NodesView() {
   const { id: selectedNodeId } = useParams()
   const navigate = useNavigate()
@@ -43,6 +70,8 @@ export function NodesView() {
   if (selectedNode) {
     const online = isNodeOnline(selectedNode.last_seen)
     const services = Object.entries(selectedNode.services || {})
+    const telemetry = selectedNode.telemetry || null
+    const maxTemp = telemetry ? maxTemperature(telemetry.temperatures) : null
 
     return (
       <div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 space-y-6">
@@ -94,6 +123,124 @@ export function NodesView() {
             </div>
           </div>
         </div>
+
+        <section className="space-y-3 border-y border-outline-variant/80 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary text-[20px]">monitor_heart</span>
+              <h2 className="text-sm font-semibold text-on-surface">{t('nodes.telemetryTitle')}</h2>
+            </div>
+            {telemetry?.collected_at && (
+              <span className="text-[11px] text-on-surface-variant">
+                {t('nodes.collectedAt')}: {formatRelativeTime(telemetry.collected_at)}
+              </span>
+            )}
+          </div>
+
+          {!telemetry ? (
+            <p className="text-xs text-on-surface-variant py-2">{t('nodes.telemetryPending')}</p>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-xl border border-outline-variant/70 bg-surface-container-low/40">
+                  <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.cpuUsage')}</div>
+                  <div className="mt-1 text-xl font-bold text-on-surface">{Number(telemetry.cpu_usage_percent || 0).toFixed(1)}%</div>
+                  <div className="mt-1 text-[11px] text-on-surface-variant">
+                    {t('nodes.loadAverage')}: {(telemetry.load1 || 0).toFixed(2)} / {(telemetry.load5 || 0).toFixed(2)} / {(telemetry.load15 || 0).toFixed(2)}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-outline-variant/70 bg-surface-container-low/40">
+                  <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.memory')}</div>
+                  <div className="mt-1 text-xl font-bold text-on-surface">{Number(telemetry.memory_used_percent || 0).toFixed(1)}%</div>
+                  <div className="mt-1 text-[11px] text-on-surface-variant">
+                    {formatBytes(telemetry.memory_used_bytes)} / {formatBytes(telemetry.memory_total_bytes)}
+                  </div>
+                  {telemetry.swap_used_percent > 0 && (
+                    <div className="mt-0.5 text-[11px] text-on-surface-variant">
+                      {t('nodes.swap')}: {Number(telemetry.swap_used_percent).toFixed(1)}%
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-outline-variant/70 bg-surface-container-low/40">
+                  <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.temperature')}</div>
+                  <div className={`mt-1 text-xl font-bold ${maxTemp !== null && maxTemp >= 80 ? 'text-error' : maxTemp !== null && maxTemp >= 65 ? 'text-tertiary' : 'text-on-surface'}`}>
+                    {maxTemp !== null ? `${Number(maxTemp).toFixed(1)} °C` : '--'}
+                  </div>
+                  {telemetry.temperatures?.length > 0 ? (
+                    <div className="mt-1 space-y-0.5">
+                      {telemetry.temperatures.map((reading) => (
+                        <div key={reading.zone} className="text-[11px] text-on-surface-variant truncate">
+                          {reading.label || reading.zone}: {Number(reading.celsius).toFixed(1)} °C
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-[11px] text-on-surface-variant">{t('nodes.noThermalSensors')}</div>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-outline-variant/70 bg-surface-container-low/40">
+                  <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.uptime')}</div>
+                  <div className="mt-1 text-xl font-bold text-on-surface">{formatUptime(telemetry.uptime_seconds)}</div>
+                  <div className="mt-1 text-[11px] text-on-surface-variant">
+                    {t('nodes.kernel')}: {telemetry.kernel || '--'}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-on-surface-variant">
+                    <span>{t('nodes.systemState')}:</span>
+                    <Badge variant={telemetry.system_state === 'running' ? 'ok' : telemetry.system_state === 'degraded' ? 'warning' : 'default'}>
+                      {telemetry.system_state || 'unknown'}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-xl border border-outline-variant/70">
+                  <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.disks')}</div>
+                  {telemetry.disks?.length > 0 ? (
+                    <div className="mt-2 space-y-2">
+                      {telemetry.disks.map((disk) => (
+                        <div key={disk.path} className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-mono text-on-surface truncate">{disk.path}</span>
+                            <span className="font-semibold text-on-surface whitespace-nowrap">
+                              {Number(disk.used_percent || 0).toFixed(1)}% · {formatBytes(disk.used_bytes)} / {formatBytes(disk.total_bytes)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${disk.used_percent >= 90 ? 'bg-error' : disk.used_percent >= 80 ? 'bg-tertiary' : 'bg-primary'}`}
+                              style={{ width: `${Math.min(100, Math.max(0, Number(disk.used_percent) || 0))}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-on-surface-variant">{t('nodes.telemetryPending')}</p>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-outline-variant/70">
+                  <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.failedUnits')}</div>
+                  {telemetry.failed_units?.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {telemetry.failed_units.map((unit) => (
+                        <Badge key={unit} variant="critical">{unit}</Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-on-surface-variant">{t('nodes.noFailedUnits')}</p>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-on-surface-variant">{t('nodes.readOnlyNote')}</p>
+            </div>
+          )}
+        </section>
 
         <section className="space-y-3 border-b border-outline-variant/80 py-5">
           <div className="flex items-center gap-2">

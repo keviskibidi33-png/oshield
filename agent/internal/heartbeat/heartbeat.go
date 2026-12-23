@@ -26,6 +26,7 @@ type Payload struct {
 	Mode          string          `json:"mode"`
 	AllowlistHash string          `json:"allowlist_hash"`
 	Allowlist     json.RawMessage `json:"allowlist,omitempty"`
+	Telemetry     json.RawMessage `json:"telemetry,omitempty"`
 }
 
 // Sender dispatches periodic heartbeats to the central server.
@@ -37,6 +38,7 @@ type Sender struct {
 	mode          string
 	allowlistPath string
 	startedAt     time.Time
+	telemetryFn   func() json.RawMessage
 	httpClient    *http.Client
 }
 
@@ -52,6 +54,11 @@ func NewSender(serverURL, clientToken, nodeID, version, mode, allowlistPath stri
 		startedAt:     time.Now().UTC(),
 		httpClient:    &http.Client{Timeout: 10 * time.Second},
 	}
+}
+
+// SetTelemetryProvider attaches a read-only telemetry callback to each heartbeat.
+func (s *Sender) SetTelemetryProvider(fn func() json.RawMessage) {
+	s.telemetryFn = fn
 }
 
 // Run sends an initial heartbeat immediately and then every interval until ctx is canceled.
@@ -96,6 +103,11 @@ func (s *Sender) SendOnce(ctx context.Context) error {
 		}
 	}
 
+	var telemetryJSON json.RawMessage
+	if s.telemetryFn != nil {
+		telemetryJSON = s.telemetryFn()
+	}
+
 	p := Payload{
 		NodeID:        s.nodeID,
 		AgentVersion:  s.version,
@@ -103,6 +115,7 @@ func (s *Sender) SendOnce(ctx context.Context) error {
 		Mode:          mode,
 		AllowlistHash: hash,
 		Allowlist:     allowlistJSON,
+		Telemetry:     telemetryJSON,
 	}
 	body, err := json.Marshal(p)
 	if err != nil {

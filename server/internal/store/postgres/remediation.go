@@ -13,11 +13,11 @@ import (
 // GetNode returns a node by ID.
 func (s *Store) GetNode(ctx context.Context, nodeID string) (db.Node, bool, error) {
 	var n db.Node
-	var svcJSON, allowJSON []byte
+	var svcJSON, allowJSON, telJSON []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT node_id, name, os, platform, cpu_count, services, allowlist, agent_version, mode, last_seen
+		SELECT node_id, name, os, platform, cpu_count, services, allowlist, telemetry, agent_version, mode, last_seen
 		FROM nodes WHERE node_id = $1
-	`, nodeID).Scan(&n.NodeID, &n.Name, &n.OS, &n.Platform, &n.CPUCount, &svcJSON, &allowJSON, &n.AgentVersion, &n.Mode, &n.LastSeen)
+	`, nodeID).Scan(&n.NodeID, &n.Name, &n.OS, &n.Platform, &n.CPUCount, &svcJSON, &allowJSON, &telJSON, &n.AgentVersion, &n.Mode, &n.LastSeen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return n, false, nil
 	}
@@ -26,6 +26,7 @@ func (s *Store) GetNode(ctx context.Context, nodeID string) (db.Node, bool, erro
 	}
 	_ = json.Unmarshal(svcJSON, &n.Services)
 	n.Allowlist = allowJSON
+	n.Telemetry = decodeNodeTelemetry(telJSON)
 	return n, true, nil
 }
 

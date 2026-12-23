@@ -44,3 +44,32 @@ func TestSendOnceIncludesAuthAndAllowlistHash(t *testing.T) {
 		t.Fatalf("expected heartbeat to include parsed allowlist JSON, got %s (err=%v)", string(gotPayload.Allowlist), err)
 	}
 }
+
+func TestSendOnceIncludesTelemetry(t *testing.T) {
+	var gotPayload Payload
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&gotPayload); err != nil {
+			t.Fatal(err)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	s := NewSender(srv.URL, "node-tok-123", "vm100", "0.3.0", "dry_run", "")
+	s.SetTelemetryProvider(func() json.RawMessage {
+		return json.RawMessage(`{"hostname":"vm100","cpu_usage_percent":12.5,"temperatures":[{"zone":"thermal_zone0","celsius":42.5}]}`)
+	})
+	if err := s.SendOnce(context.Background()); err != nil {
+		t.Fatalf("SendOnce failed: %v", err)
+	}
+	if len(gotPayload.Telemetry) == 0 {
+		t.Fatal("expected heartbeat payload to include telemetry")
+	}
+	var telemetry map[string]interface{}
+	if err := json.Unmarshal(gotPayload.Telemetry, &telemetry); err != nil {
+		t.Fatalf("invalid telemetry JSON: %v", err)
+	}
+	if telemetry["hostname"] != "vm100" || telemetry["cpu_usage_percent"] != 12.5 {
+		t.Fatalf("unexpected telemetry payload: %+v", telemetry)
+	}
+}

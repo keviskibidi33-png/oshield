@@ -17,6 +17,7 @@ type Node struct {
 	CPUCount     int               `json:"cpu_count"`
 	Services     map[string]string `json:"services"`
 	Allowlist    json.RawMessage   `json:"allowlist,omitempty"`
+	Telemetry    *NodeTelemetry    `json:"telemetry,omitempty"`
 	AgentVersion string            `json:"agent_version,omitempty"`
 	Mode         string            `json:"mode,omitempty"`
 	LastSeen     time.Time         `json:"last_seen"`
@@ -182,6 +183,7 @@ type Store interface {
 
 	// Heartbeat & Fingerprinted Incidents
 	TouchNodeHeartbeat(ctx context.Context, nodeID, version, mode string, allowlistJSON []byte) error
+	UpdateNodeTelemetry(ctx context.Context, nodeID string, telemetry NodeTelemetry) error
 	GetNode(ctx context.Context, nodeID string) (Node, bool, error)
 	GetIncident(ctx context.Context, id string) (Incident, bool, error)
 	UpsertIncidentByFingerprint(ctx context.Context, inc Incident) (Incident, bool, error)
@@ -345,6 +347,9 @@ func (ms *MemoryStore) RegisterNode(node Node) error {
 	node.LastSeen = time.Now()
 	if node.Name == "" {
 		node.Name = node.NodeID
+	}
+	if existing, ok := ms.nodes[node.NodeID]; ok && node.Telemetry == nil {
+		node.Telemetry = existing.Telemetry
 	}
 	ms.nodes[node.NodeID] = node
 	return nil

@@ -51,3 +51,14 @@ func TestIncidentDiagnosisMetaNullIsNoop(t *testing.T) {
 		t.Fatal("null metadata must not mutate the incident")
 	}
 }
+
+func TestDecodeNodeTelemetryRejectsEmptyAndNormalizesValid(t *testing.T) {
+	if decodeNodeTelemetry([]byte("{}")) != nil || decodeNodeTelemetry([]byte("null")) != nil || decodeNodeTelemetry([]byte("not-json")) != nil {
+		t.Fatal("expected empty or invalid telemetry to decode to nil")
+	}
+	raw := []byte(`{"collected_at":"2026-12-23T12:00:00Z","hostname":" vm100 ","cpu_usage_percent":150,"temperatures":[{"zone":"thermal_zone0","celsius":42.5}]}`)
+	tel := decodeNodeTelemetry(raw)
+	if tel == nil || tel.Hostname != "vm100" || tel.CPUUsagePercent != 100 || len(tel.Temperatures) != 1 {
+		t.Fatalf("unexpected decoded telemetry: %+v", tel)
+	}
+}
