@@ -360,13 +360,26 @@ func readTemperatures(sysRoot string) []TemperatureReading {
 		if zone == "" {
 			return
 		}
+		cleanLabel := sanitizeText(label, 48)
+		upperLabel := strings.ToUpper(cleanLabel)
+		// Many Super I/O chips expose unconnected AUXTIN channels and zeroed PCH entries.
+		if strings.HasPrefix(upperLabel, "AUXTIN") || strings.Contains(upperLabel, "CALIBRATION") || celsius <= 0 {
+			return
+		}
 		if _, ok := seen[zone]; ok {
 			return
 		}
 		seen[zone] = struct{}{}
+		signature := cleanLabel + "|" + strconv.FormatFloat(celsius, 'f', 1, 64)
+		if cleanLabel != "" {
+			if _, dup := seen[signature]; dup {
+				return
+			}
+			seen[signature] = struct{}{}
+		}
 		out = append(out, TemperatureReading{
 			Zone:    zone,
-			Label:   sanitizeText(label, 48),
+			Label:   cleanLabel,
 			Celsius: celsius,
 		})
 	}

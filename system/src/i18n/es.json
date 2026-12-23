@@ -120,7 +120,8 @@
     "failedUnits": "Unidades fallidas",
     "noFailedUnits": "Sin unidades fallidas",
     "collectedAt": "Última lectura",
-    "readOnlyNote": "Solo lectura; el agente no modifica el sistema para recolectar estas métricas."
+    "readOnlyNote": "Solo lectura; el agente no modifica el sistema para recolectar estas métricas.",
+    "moreSensors": "sensores más"
   },
   "logs": {
     "title": "Incidentes y Triaje",

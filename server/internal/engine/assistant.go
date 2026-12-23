@@ -8,8 +8,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 
+	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
@@ -492,19 +494,25 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 				}
 			}
 		} else {
-			readings := make([]string, 0, len(t.Temperatures))
-			for _, temp := range t.Temperatures {
+			sorted := append([]db.TemperatureTelemetry(nil), t.Temperatures...)
+			sort.Slice(sorted, func(i, j int) bool { return sorted[i].Celsius > sorted[j].Celsius })
+			limit := len(sorted)
+			if limit > 3 {
+				limit = 3
+			}
+			readings := make([]string, 0, limit)
+			for _, temp := range sorted[:limit] {
 				label := temp.Label
 				if label == "" {
 					label = temp.Zone
 				}
 				readings = append(readings, fmt.Sprintf("%.1f °C (%s)", temp.Celsius, label))
 			}
-			if isEn {
-				add("Temp " + strings.Join(readings, ", "))
-			} else {
-				add("Temp " + strings.Join(readings, ", "))
+			suffix := ""
+			if len(sorted) > limit {
+				suffix = fmt.Sprintf(" +%d", len(sorted)-limit)
 			}
+			add("Temp " + strings.Join(readings, ", ") + suffix)
 		}
 	}
 	if aspects.cpu || aspects.generic {

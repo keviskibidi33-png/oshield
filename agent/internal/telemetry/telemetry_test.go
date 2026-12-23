@@ -40,6 +40,10 @@ func TestCollectorCollectsHostMetricsAndTemperatures(t *testing.T) {
 	hwmonDir := filepath.Join(sys, "class/hwmon/hwmon0")
 	writeFile(t, filepath.Join(hwmonDir, "temp1_input"), "39000\n")
 	writeFile(t, filepath.Join(hwmonDir, "temp1_label"), "Package id 0\n")
+	writeFile(t, filepath.Join(hwmonDir, "temp2_input"), "99000\n")
+	writeFile(t, filepath.Join(hwmonDir, "temp2_label"), "AUXTIN0\n")
+	writeFile(t, filepath.Join(hwmonDir, "temp3_input"), "0\n")
+	writeFile(t, filepath.Join(hwmonDir, "temp3_label"), "PCH_CHIP_TEMP\n")
 	writeFile(t, filepath.Join(hwmonDir, "name"), "coretemp\n")
 
 	c := &Collector{

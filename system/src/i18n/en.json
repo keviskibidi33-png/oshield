@@ -120,7 +120,8 @@
     "failedUnits": "Failed units",
     "noFailedUnits": "No failed units",
     "collectedAt": "Last reading",
-    "readOnlyNote": "Read-only; the agent does not modify the system to collect these metrics."
+    "readOnlyNote": "Read-only; the agent does not modify the system to collect these metrics.",
+    "moreSensors": "more sensors"
   },
   "logs": {
     "title": "Incidents & Triage",

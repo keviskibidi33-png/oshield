@@ -38,6 +38,11 @@ function maxTemperature(temperatures) {
   return temperatures.reduce((max, item) => (item.celsius > max ? item.celsius : max), temperatures[0].celsius)
 }
 
+function topTemperatures(temperatures, limit = 5) {
+  if (!Array.isArray(temperatures)) return []
+  return [...temperatures].sort((a, b) => Number(b.celsius) - Number(a.celsius)).slice(0, limit)
+}
+
 export function NodesView() {
   const { id: selectedNodeId } = useParams()
   const navigate = useNavigate()
@@ -170,11 +175,16 @@ export function NodesView() {
                   </div>
                   {telemetry.temperatures?.length > 0 ? (
                     <div className="mt-1 space-y-0.5">
-                      {telemetry.temperatures.map((reading) => (
+                      {topTemperatures(telemetry.temperatures).map((reading) => (
                         <div key={reading.zone} className="text-[11px] text-on-surface-variant truncate">
                           {reading.label || reading.zone}: {Number(reading.celsius).toFixed(1)} °C
                         </div>
                       ))}
+                      {telemetry.temperatures.length > 5 && (
+                        <div className="text-[10px] text-on-surface-variant">
+                          +{telemetry.temperatures.length - 5} {t('nodes.moreSensors')}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="mt-1 text-[11px] text-on-surface-variant">{t('nodes.noThermalSensors')}</div>
