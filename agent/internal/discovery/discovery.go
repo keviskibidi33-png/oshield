@@ -47,8 +47,12 @@ func ScanSystem(ctx context.Context) *SystemMap {
 		sysMap.Hostname = "unknown"
 	}
 
-	// Scan services based on the OS
-	for _, svc := range monitoredServices {
+	// Scan services based on the OS. Proxmox services are only sampled on PVE hosts.
+	services := append([]string{}, monitoredServices...)
+	if _, err := exec.LookPath("qm"); err == nil {
+		services = append(services, "pveproxy", "pvedaemon", "pvestatd")
+	}
+	for _, svc := range services {
 		if runtime.GOOS == "windows" {
 			sysMap.Services[svc] = checkServiceWindows(ctx, svc)
 		} else {
