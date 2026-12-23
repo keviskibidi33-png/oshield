@@ -190,6 +190,24 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Desplegado en producción (commit `159ff24`); APK debug reconstruida con el nuevo diseño y URL LAN `http://192.168.18.250:7823/v1`, copiada a `C:\Users\Lenovo\Desktop\OzyShield-debug.apk`.
 - `main` oficial actualizado con el rediseño.
 
+## Telemetría de solo lectura y alcance del chat IA (2026-12-23)
+- Agente `0.3.0` agrega telemetría de solo lectura en cada heartbeat (`POST /v1/agent/heartbeat` → `nodes.telemetry`, migración `0005_nodes_telemetry.sql`):
+  - CPU (uso y load 1/5/15), memoria y swap, uptime, kernel, hostname.
+  - Discos configurados (`OZY_DISK_PATHS`) con uso y porcentaje.
+  - Temperaturas desde `/sys/class/thermal` y `/sys/class/hwmon` (sin escritura ni privilegios; se descartan sensores AUXTIN/calibración/valores <=0).
+  - Estado `systemd` y unidades fallidas (`systemctl is-system-running`, `systemctl --failed`).
+- Servidor normaliza y acota la telemetría (`db.NormalizeNodeTelemetry`) antes de persistir o exponer; `GET /v1/nodes` incluye `telemetry`; el snapshot de IA la incorpora (límite 16 KiB).
+- UI de nodo (`/nodes/:id`) muestra sección `Telemetría de solo lectura`: CPU/load, memoria/swap, temperatura (top 5 sensores), uptime/kernel/systemd, discos y unidades fallidas. Validado en escritorio y móvil `390x844` sin overflow ni errores de consola.
+- Chat IA acotado por intención: preguntas simples de telemetría o estado responden datos directos sin `incident_feedback` ni `proposed_actions`; solo consultas de incidente/diagnóstico/remediación o el briefing explícito de salud incluyen plan. Probado en producción:
+  - “¿Qué temperatura tiene el servidor?” → respuesta directa con 48 °C (Package id 0, PVE), `incident_feedback=0`, `proposals=0`.
+  - “¿Qué problema hay? Dame el diagnóstico y plan” → `incident_feedback=1` (incidente real `copy stream failed`, manual_only, sin propuesta automática).
+- Agentes reales actualizados en VM100 (`vm100`, enforce) y PVE (`pve`, dry_run) a `agent_version=0.3.0`; telemetría real recibida:
+  - `vm100`: CPU ~12.9%, RAM ~51.6%, discos `/` y `/var/lib/docker` ~71.8%, systemd running, sin sensores térmicos (VM).
+  - `pve`: CPU ~4.7%, RAM ~83.4%, disco `/` 1.2%, temperatura máxima ~49 °C (Package id 0), 24 sensores útiles, systemd running.
+- Pruebas: `agent go test ./...` OK; `server go test ./...` OK; `system npx vitest run` 19 archivos/47 pruebas OK; builds Vite/Android OK; 0 WARN/ERROR recientes en servidor y agentes.
+- Commits desplegados en `main` y `feat/hitl-remediation`: `3d0d148` (telemetría + alcance chat) y `f7a6113` (filtro de sensores térmicos y UI compacta). APK debug actualizada en `C:\Users\Lenovo\Desktop\OzyShield-debug.apk` (~32.3 MB, bundle con URL LAN y sección de telemetría).
+- Pendientes: entorno Laboratorio aislado (puerto/BD/agentes propios) aún no creado; el chat de producción sigue usando el modelo `deepseek-v4.1-flash` con solo lectura.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
