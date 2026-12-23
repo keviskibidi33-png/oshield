@@ -13,6 +13,7 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/auth"
 	"github.com/ozyshield/ozyshield-server/internal/automation"
 	"github.com/ozyshield/ozyshield-server/internal/config"
+	"github.com/ozyshield/ozyshield-server/internal/coolify"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
 	"github.com/ozyshield/ozyshield-server/internal/knowledge"
@@ -31,6 +32,7 @@ type ServerAPI struct {
 	Remediation *remediation.Service
 	Automation  *automation.Service
 	Knowledge   *knowledge.Store
+	Coolify     *coolify.Client
 	Tokens      *auth.TokenManager
 	teams       *TeamStore
 	Cfg         *config.Config
@@ -75,8 +77,27 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 	api.Automation = automation.NewService(store, assistant, notif, kb, automation.SMTPConfig{
 		Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.SMTPFrom,
 	})
+	api.Coolify = loadCoolifyClient(cfg)
+	api.Automation.Coolify = api.Coolify
 	api.ensureOwnerUser()
 	return api
+}
+
+func loadCoolifyClient(cfg *config.Config) *coolify.Client {
+	if cfg == nil || strings.TrimSpace(cfg.CoolifyAPIURL) == "" || strings.TrimSpace(cfg.CoolifyTokenFile) == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(cfg.CoolifyTokenFile)
+	if err != nil {
+		slog.Warn("coolify read-only token file unavailable; integration disabled")
+		return nil
+	}
+	token := strings.TrimSpace(string(raw))
+	if token == "" {
+		slog.Warn("coolify read-only token file is empty; integration disabled")
+		return nil
+	}
+	return coolify.NewClient(cfg.CoolifyAPIURL, token)
 }
 
 func loadRunbooks(primary string) *knowledge.Store {

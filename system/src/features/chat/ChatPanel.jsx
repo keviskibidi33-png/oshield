@@ -5,6 +5,7 @@ import { useI18n } from '../../contexts/I18nContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { Modal } from '../../components/shared/Modal'
 import { AIIcon } from '../../components/shared/AIIcon'
+import { FormattedMessage } from '../../components/shared/FormattedMessage'
 import { ApprovalSheet } from '../approvals/ApprovalSheet'
 import { AgentActivityCard } from './AgentActivityCard'
 import { sanitizeSensitiveText, sanitizeStructured } from '../../lib/sanitize'
@@ -632,7 +633,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                 </div>
               )}
 
-              <p className="whitespace-pre-wrap leading-relaxed text-xs md:text-sm">{sanitizeSensitiveText(m.content)}</p>
+              <FormattedMessage text={m.content} />
 
               {m.role === 'assistant' && m.referenced_nodes?.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">

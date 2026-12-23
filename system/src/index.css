@@ -163,8 +163,13 @@
 .dashboard-metric {
   border: 0 !important;
   border-radius: 0 !important;
-  background: transparent !important;
+  background: transparent;
   box-shadow: none !important;
+}
+button.dashboard-metric { cursor: pointer; }
+button.dashboard-metric:hover,
+button.dashboard-metric:focus-visible {
+  background: rgb(var(--color-surface-container-high) / .85) !important;
 }
 .dashboard-metric + .dashboard-metric {
   border-left: 1px solid rgb(var(--color-outline-variant) / .75) !important;

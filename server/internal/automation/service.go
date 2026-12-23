@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ozyshield/ozyshield-server/internal/coolify"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
 	"github.com/ozyshield/ozyshield-server/internal/knowledge"
@@ -38,6 +40,7 @@ type Service struct {
 	Notifier  notify.Notifier
 	Knowledge *knowledge.Store
 	SMTP      SMTPConfig
+	Coolify   *coolify.Client
 	Now       func() time.Time
 
 	mu      sync.Mutex
@@ -165,6 +168,22 @@ func (s *Service) execute(ctx context.Context, auto db.Automation, trigger strin
 	_ = s.Store.UpdateAutomationRunState(ctx, auto.ID, nil, nil, "running", "")
 
 	snap := engine.BuildInfrastructureSnapshot(ctx, s.Store, auto.ScopeNodeID)
+	extraContext := ""
+	if s.Coolify != nil {
+		if apps, err := s.Coolify.ListApplications(ctx); err == nil {
+			out := make([]engine.SnapCoolifyApp, 0, len(apps))
+			for _, app := range apps {
+				out = append(out, engine.SnapCoolifyApp{
+					UUID: app.UUID, Name: app.Name, Status: app.Status, BuildPack: app.BuildPack,
+					FQDN: app.FQDN, UpdatedAt: app.UpdatedAt, LastOnlineAt: app.LastOnlineAt, ContainerPresent: app.ContainerPresent,
+				})
+			}
+			snap.CoolifyApps = out
+			if raw, err := json.Marshal(out); err == nil {
+				extraContext = "<COOLIFY_APPS>\n" + string(raw) + "\n</COOLIFY_APPS>"
+			}
+		}
+	}
 	var refs []string
 	if s.Knowledge != nil {
 		query := auto.Prompt + " " + strings.Join(snapshotTerms(snap), " ")
@@ -179,6 +198,7 @@ func (s *Service) execute(ctx context.Context, auto db.Automation, trigger strin
 		Model:               auto.Model,
 		IncludeIncidentPlan: true,
 		ReferenceDocs:       refs,
+		ExtraContext:        extraContext,
 		Snapshot:            snap,
 	})
 	completed := s.Now().UTC()

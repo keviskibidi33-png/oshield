@@ -9,11 +9,14 @@ services:
       - "${OZY_BIND_IP:-127.0.0.1}:${OZY_HOST_PORT:-7823}:8080"
     volumes:
       - /data/ozyshield/secrets/fcm-service-account.json:/app/secrets/fcm-service-account.json:ro
+      - /data/ozyshield/secrets/coolify-api-token:/app/secrets/coolify-api-token:ro
     environment:
       - OZY_PORT=8080
       - OZY_WEB_DIR=/app/web
       - OZY_ARTIFACT_DIR=/app/artifacts
       - FCM_SERVICE_ACCOUNT_FILE=/app/secrets/fcm-service-account.json
+      - OZY_COOLIFY_API_URL=http://192.168.18.250:8000
+      - OZY_COOLIFY_API_TOKEN_FILE=/app/secrets/coolify-api-token
       - OZY_ADMIN_EMAIL=${OZY_ADMIN_EMAIL}
       - OZY_ADMIN_PASSWORD=${OZY_ADMIN_PASSWORD}
       - OZY_JWT_SECRET=${OZY_JWT_SECRET}

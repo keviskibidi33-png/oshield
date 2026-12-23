@@ -23,6 +23,8 @@ type Config struct {
 	WebDir            string
 	ArtifactDir       string
 	RunbookDir        string
+	CoolifyAPIURL     string
+	CoolifyTokenFile  string
 	SMTPHost          string
 	SMTPPort          string
 	SMTPUser          string
@@ -69,6 +71,8 @@ func Load() *Config {
 		WebDir:            getEnv("OZY_WEB_DIR", ""),
 		ArtifactDir:       getEnv("OZY_ARTIFACT_DIR", ""),
 		RunbookDir:        getEnv("OZY_RUNBOOK_DIR", "/app/runbooks"),
+		CoolifyAPIURL:     getEnv("OZY_COOLIFY_API_URL", ""),
+		CoolifyTokenFile:  getEnv("OZY_COOLIFY_API_TOKEN_FILE", ""),
 		SMTPHost:          getEnv("OZY_SMTP_HOST", ""),
 		SMTPPort:          getEnv("OZY_SMTP_PORT", "587"),
 		SMTPUser:          getEnv("OZY_SMTP_USER", ""),

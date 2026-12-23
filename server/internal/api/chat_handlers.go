@@ -153,12 +153,14 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 	})
 
 	snap := engine.BuildInfrastructureSnapshot(r.Context(), api.Store, p.NodeID)
+	snap, extraContext := api.attachCoolifyContext(r.Context(), snap)
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
 		Message:       p.Message,
 		Lang:          p.Lang,
 		Model:         p.Model,
 		SessionID:     sessionID,
 		ReferenceDocs: api.chatReferences(p.Message + " " + snapshotReferenceTerms(snap)),
+		ExtraContext:  extraContext,
 		History:       history,
 		Snapshot:      snap,
 	})
@@ -294,6 +296,7 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 	}
 
 	snap := engine.BuildInfrastructureSnapshot(r.Context(), api.Store, p.NodeID)
+	snap, extraContext := api.attachCoolifyContext(r.Context(), snap)
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
 		Message:             prompt,
 		Lang:                p.Lang,
@@ -301,6 +304,7 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 		SessionID:           sessionID,
 		IncludeIncidentPlan: true,
 		ReferenceDocs:       api.chatReferences(prompt + " " + snapshotReferenceTerms(snap)),
+		ExtraContext:        extraContext,
 		History:             history,
 		Snapshot:            snap,
 	})

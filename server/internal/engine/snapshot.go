@@ -49,12 +49,25 @@ type SnapAudit struct {
 	Target    string `json:"target"`
 }
 
+// SnapCoolifyApp is a sanitized Coolify application status for AI context and display.
+type SnapCoolifyApp struct {
+	UUID             string `json:"uuid"`
+	Name             string `json:"name"`
+	Status           string `json:"status"`
+	BuildPack        string `json:"build_pack,omitempty"`
+	FQDN             string `json:"fqdn,omitempty"`
+	UpdatedAt        string `json:"updated_at,omitempty"`
+	LastOnlineAt     string `json:"last_online_at,omitempty"`
+	ContainerPresent bool   `json:"container_present"`
+}
+
 // InfrastructureSnapshot holds sanitized live cluster state for proactive AI chat.
 type InfrastructureSnapshot struct {
 	RawXML          string
 	Allowlists      map[string]catalog.NodeAllowlist
 	Nodes           []SnapNode
 	RecentAudit     []SnapAudit
+	CoolifyApps     []SnapCoolifyApp
 	ActiveIncidents []SnapIncidentSummary
 	NodesTotal      int
 	NodesOnline     int
