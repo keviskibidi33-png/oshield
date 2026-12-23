@@ -125,9 +125,7 @@ func main() {
 			slog.Info("shutting down ozyagent")
 			return
 		case line := <-linesChan:
-			upper := strings.ToUpper(line.Content)
-			isErr := strings.Contains(upper, "ERROR") || strings.Contains(upper, "CRITICAL") || strings.Contains(upper, "FATAL")
-			if !isErr || !limiter.Allow(line.Content) {
+			if !isActionableError(line.Content) || !limiter.Allow(line.Content) {
 				continue
 			}
 			sanitized := filter.Sanitize(line.Content)
@@ -198,6 +196,19 @@ func runWatchers(
 			}
 		}
 	}
+}
+
+func isActionableError(content string) bool {
+	lower := strings.ToLower(content)
+	// Structured warnings/info often embed an error="..." field; they are not incidents.
+	if strings.Contains(lower, "level=warning") || strings.Contains(lower, "level=info") || strings.Contains(lower, "level=debug") {
+		return false
+	}
+	if strings.Contains(lower, "healthcheck failed") || strings.Contains(lower, "failed check for fsverity support") {
+		return false
+	}
+	upper := strings.ToUpper(content)
+	return strings.Contains(upper, "ERROR") || strings.Contains(upper, "CRITICAL") || strings.Contains(upper, "FATAL")
 }
 
 func inferService(path string) string {

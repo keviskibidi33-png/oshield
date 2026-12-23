@@ -10,6 +10,7 @@ import { AgentActivityCard } from './AgentActivityCard'
 const CHAT_TIMEOUT_MS = 30000
 const ACTIVE_ACTION_STATUSES = new Set(['approved', 'executing'])
 const RECENT_ACTION_WINDOW_MS = 30 * 60 * 1000
+const CHAT_SESSION_STORAGE_KEY = 'ozyshield_chat_session_id'
 
 export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const { t, lang } = useI18n()
@@ -35,6 +36,37 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }, [messages, busy, progressStep])
+
+  // Restore the active server-persisted conversation after reloads/navigation.
+  useEffect(() => {
+    const saved = localStorage.getItem(CHAT_SESSION_STORAGE_KEY)
+    if (!saved) return undefined
+    let active = true
+    api.get(`/chat/sessions/${encodeURIComponent(saved)}/messages`)
+      .then((history) => {
+        if (!active || !Array.isArray(history)) return
+        setSessionId(saved)
+        setMessages(history.map((m) => ({ ...m, role: m.role })))
+      })
+      .catch(() => {
+        if (active) localStorage.removeItem(CHAT_SESSION_STORAGE_KEY)
+      })
+    return () => { active = false }
+  }, [])
+
+  function startNewConversation() {
+    localStorage.removeItem(CHAT_SESSION_STORAGE_KEY)
+    setMessages([])
+    setSessionId('')
+    setClosedProposalIds(new Set())
+    setError('')
+  }
+
+  function rememberSession(id) {
+    if (!id) return
+    setSessionId(id)
+    localStorage.setItem(CHAT_SESSION_STORAGE_KEY, id)
+  }
 
   useEffect(() => {
     if (incidentContext?.id) {
@@ -156,7 +188,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
           { session_id: sessionId, node_id: nodeId, lang, model: selectedModel },
           CHAT_TIMEOUT_MS
         )
-        if (res.session_id) setSessionId(res.session_id)
+        if (res.session_id) rememberSession(res.session_id)
         if (res.message) {
           setMessages((prev) => [...prev, { ...res.message, role: 'assistant' }])
         } else {
@@ -197,7 +229,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         lang,
         model: selectedModel,
       }, CHAT_TIMEOUT_MS)
-      if (res.session_id) setSessionId(res.session_id)
+      if (res.session_id) rememberSession(res.session_id)
       if (res.message) setMessages((prev) => [...prev, res.message])
     } catch (e) {
       setError(e.message || t('common.error'))
@@ -308,7 +340,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
         {messages.length > 0 && (
           <button
             type="button"
-            onClick={() => { setMessages([]); setSessionId(''); setClosedProposalIds(new Set()) }}
+            onClick={startNewConversation}
             className="ml-auto px-2.5 py-1.5 rounded-full text-[11px] text-on-surface-variant hover:text-on-surface"
           >
             {t('chat.clearChat')}

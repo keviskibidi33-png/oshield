@@ -8,6 +8,7 @@ import * as apiModule from '../../lib/api'
 describe('ChatPanel', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    localStorage.clear()
   })
 
   it('renders quick prompts and runs proactive health brief', async () => {
@@ -152,6 +153,33 @@ describe('ChatPanel', () => {
     expect((await screen.findAllByText('Actividad del agente')).length).toBeGreaterThan(0)
     expect(screen.getByText(/Esperando que el agente recoja la orden/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Cancelar acción/i })).toBeInTheDocument()
+  })
+
+  it('restores the active chat session after remount', async () => {
+    vi.spyOn(AuthModule, 'useAuth').mockReturnValue({ isOwner: true, user: { role: 'owner' } })
+    localStorage.setItem('ozyshield_chat_session_id', 'chat_saved')
+    vi.spyOn(apiModule.api, 'get').mockImplementation((path) => {
+      if (path === '/chat/sessions/chat_saved/messages') {
+        return Promise.resolve([
+          { id: 'm1', role: 'user', content: '¿Estado del servidor?' },
+          {
+            id: 'm2', role: 'assistant', content: 'El nodo pve está en línea.',
+            health_status: 'ok', provider: 'openai_compat', model: 'deepseek-v4-pro',
+          },
+        ])
+      }
+      if (path === '/ai/models') return Promise.resolve({ mode: 'openai_compat', models: ['deepseek-v4-pro'] })
+      if (path === '/actions') return Promise.resolve({ actions: [] })
+      return Promise.resolve({})
+    })
+    render(
+      <I18nProvider>
+        <ChatPanel />
+      </I18nProvider>
+    )
+    expect(await screen.findByText('¿Estado del servidor?')).toBeInTheDocument()
+    expect(await screen.findByText('El nodo pve está en línea.')).toBeInTheDocument()
+    expect(screen.getAllByText(/deepseek-v4-pro/i).length).toBeGreaterThan(0)
   })
 
   it('disables a stale proposal whose incident is already closed', async () => {
