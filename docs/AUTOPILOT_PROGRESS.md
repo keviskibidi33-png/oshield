@@ -181,6 +181,15 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Desplegado en producción (commit `8ff02eb`); contenedor confirma variable y archivo montado; sin warnings de FCM al iniciar.
 - Pendiente: instalar APK debug en teléfono físico (no hay dispositivo ADB conectado), iniciar sesión, aceptar notificaciones y verificar que `fcm_tokens` > 0 y llegue push real.
 
+## Nuevo diseño integrado (2026-12-23)
+- Integrado el rediseño `OzyShield-Interface-Redesign` en `system/src`, `public/images`, estilos y configuración Tailwind/PostCSS.
+- Eliminados por completo `demoMode`, `demoApi`, `demoFixtures`, textos/badges demo y el acceso demo: la UI usa exclusivamente la API real `/v1`.
+- Conservados: `OzyDeviceKey` (Keystore + biometría), flujo HITL con TOTP, allowlist, chat persistente con historial de sesiones, actividad y cancelación de acciones, enrolamiento, FCM, tema claro/oscuro/sistema, ES/EN y política cero emojis.
+- Nuevas vistas incluidas: login con imagen Andes, dashboard limpio, nodos, incidentes, aprobaciones dedicadas, administración/auditoría, equipos, ajustes IA/dispositivos/servidor, chat lateral y móvil.
+- Validación: `npx vitest run` -> 19 archivos, 47 pruebas OK; build Vite OK; Playwright contra producción sin errores de consola y sin overflow a 390px (nuevo login/dashboard/aprobaciones verificados).
+- Desplegado en producción (commit `159ff24`); APK debug reconstruida con el nuevo diseño y URL LAN `http://192.168.18.250:7823/v1`, copiada a `C:\Users\Lenovo\Desktop\OzyShield-debug.apk`.
+- `main` oficial actualizado con el rediseño.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
