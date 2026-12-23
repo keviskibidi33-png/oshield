@@ -141,13 +141,16 @@ func (api *ServerAPI) corsMiddleware() func(http.HandlerFunc) http.HandlerFunc {
 			w.Header().Set("X-Frame-Options", "DENY")
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
-			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+			isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+			if isHTTPS {
+				w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+			}
 			if strings.HasPrefix(r.URL.Path, "/v1/") {
 				w.Header().Set("Cache-Control", "no-store")
 			} else {
 				w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 			}
-			if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+			if isHTTPS {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 			}
 			if r.Method == http.MethodOptions {

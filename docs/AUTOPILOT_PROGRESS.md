@@ -208,6 +208,24 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Commits desplegados en `main` y `feat/hitl-remediation`: `3d0d148` (telemetría + alcance chat) y `f7a6113` (filtro de sensores térmicos y UI compacta). APK debug actualizada en `C:\Users\Lenovo\Desktop\OzyShield-debug.apk` (~32.3 MB, bundle con URL LAN y sección de telemetría).
 - Pendientes: entorno Laboratorio aislado (puerto/BD/agentes propios) aún no creado; el chat de producción sigue usando el modelo `deepseek-v4.1-flash` con solo lectura.
 
+## Remediación verificada, runbooks y hardening (2026-12-23)
+- Planes con verificación determinista (`incident.verification` y `feedback.verification`): catálogo define la prueba esperada por acción (contenedor running/healthy, disco reducido, systemd active, VM running).
+- Agente `0.4.0`:
+  - Verificación real post-limpieza de disco (`docker.image_prune`, `logs.journal_vacuum`, `logs.docker_truncate`) comparando uso antes/después; falla si no libera espacio o baja del umbral.
+  - Colector Proxmox de solo lectura vía token `PVEAuditor` local (`ozyshield-audit@pve!readonly`, archivo `0640 root:ozyagent`, CA en `/etc/ozyshield/pve-root-ca.pem`).
+  - Telemetría PVE: versión, nodo, VMs/CT (ID, nombre, tipo, estado) y storage (estado, uso/%).
+- Chat: comando explícito `corrige/arregla/soluciona/fix` garantiza propuesta HITL validada si hay incidente activo con acción permitida; sigue sin ejecutar nada sin firma.
+- UI: nodo PVE muestra inventario de VMs/CT y almacenamiento; aprobaciones e incidentes muestran la prueba de éxito esperada; chat muestra la verificación por incidente.
+- Seguridad:
+  - Middleware de cabeceras (`nosniff`, `X-Frame-Options DENY`, `Referrer-Policy`, `Permissions-Policy`, CSP en SPA, `Cache-Control: no-store` en API, HSTS/COOP solo HTTPS).
+  - Preparación Cloudflare en `deploy/cloudflare/` (Tunnel, ingress solo OzyShield, compose y guía WAF/Access/rate limit); pendiente de token/dominio para activar en Cloudflare.
+- Documentación real versionada en `docs/runbooks/` (Proxmox, Ubuntu, Docker, PostgreSQL, Coolify, Tailscale, Cloudflare, incident-response) y API autenticada `GET /v1/runbooks` + `GET /v1/runbooks/{slug}`; el chat cita runbooks relevantes en `<REFERENCE_RUNBOOKS>`.
+- Producción verificada: `pve` reporta `0.4.0` con PVE 9.3.1, VM 100 `Ubuntu-Server` running, CT 101 `pbs` running y storages `PBS-Local/local-zfs/local`; `vm100` en `0.4.0`; `GET /v1/runbooks` devuelve 8 runbooks; cabeceras CSP activas; UI `/nodes/pve` valida escritorio/móvil `390x844` sin overflow.
+- Pruebas: `agent go test ./...`, `server go test ./...`, `shared go test ./...`, `system vitest` 19 archivos/47 pruebas, build Vite OK.
+- Commits desplegados: `9ff8313` (remediación verificada + PVE + runbooks + hardening) y `fe14af7` (cabeceras en SPA); pendiente commit final de ajuste HSTS/COOP solo HTTPS y bitácora.
+- APK debug actualizada en `C:\Users\Lenovo\Desktop\OzyShield-debug.apk` (~32.3 MB, bundle con URL LAN, inventario PVE y verificación de plan).
+- Pendiente externo: token de Cloudflare Tunnel + configurar WAF/Access/rate limit en el dashboard; el software ya está preparado para HTTPS detrás de Cloudflare.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
