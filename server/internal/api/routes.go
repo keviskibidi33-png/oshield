@@ -85,6 +85,14 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("GET /v1/runbooks", chain(api.ListRunbooks, cors, requireAnyUser))
 	mux.HandleFunc("GET /v1/runbooks/{slug}", chain(api.GetRunbook, cors, requireAnyUser))
 
+	// 6b. Scheduled read-only AI automations (owner only)
+	mux.HandleFunc("GET /v1/automations", chain(api.ListAutomations, cors, requireOwner))
+	mux.HandleFunc("POST /v1/automations", chain(api.CreateAutomation, cors, maxBody, requireOwner))
+	mux.HandleFunc("PUT /v1/automations/{id}", chain(api.UpdateAutomation, cors, maxBody, requireOwner))
+	mux.HandleFunc("DELETE /v1/automations/{id}", chain(api.DeleteAutomation, cors, requireOwner))
+	mux.HandleFunc("POST /v1/automations/{id}/run", chain(api.RunAutomationNow, cors, maxBody, requireOwner))
+	mux.HandleFunc("GET /v1/automations/{id}/runs", chain(api.ListAutomationRuns, cors, requireOwner))
+
 	// 7. Proactive AI Chat (authenticated users; materializing proposals is owner-only)
 	mux.HandleFunc("GET /v1/chat/sessions", chain(api.ListChatSessions, cors, requireAnyUser))
 	mux.HandleFunc("POST /v1/chat/sessions", chain(api.CreateChatSession, cors, maxBody, requireAnyUser))

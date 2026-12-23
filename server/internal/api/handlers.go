@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ozyshield/ozyshield-server/internal/auth"
+	"github.com/ozyshield/ozyshield-server/internal/automation"
 	"github.com/ozyshield/ozyshield-server/internal/config"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
@@ -28,6 +29,7 @@ type ServerAPI struct {
 	Assistant   engine.Assistant
 	Notifier    notify.Notifier
 	Remediation *remediation.Service
+	Automation  *automation.Service
 	Knowledge   *knowledge.Store
 	Tokens      *auth.TokenManager
 	teams       *TeamStore
@@ -55,19 +57,24 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 		cancel()
 	}
 	notif := notify.NewDefaultNotifier()
+	assistant := engine.NewAssistant(diag)
+	kb := loadRunbooks(cfg.RunbookDir)
 	api := &ServerAPI{
 		Store:       store,
 		Cache:       cache,
 		Diagnoser:   diag,
-		Assistant:   engine.NewAssistant(diag),
+		Assistant:   assistant,
 		Notifier:    notif,
 		Remediation: remediation.NewService(store, diag, notif),
-		Knowledge:   loadRunbooks(cfg.RunbookDir),
+		Knowledge:   kb,
 		Tokens:      auth.NewTokenManager(cfg.JWTSecret),
 		teams:       NewTeamStore(),
 		Cfg:         cfg,
 		StartedAt:   time.Now().UTC(),
 	}
+	api.Automation = automation.NewService(store, assistant, notif, kb, automation.SMTPConfig{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.SMTPFrom,
+	})
 	api.ensureOwnerUser()
 	return api
 }

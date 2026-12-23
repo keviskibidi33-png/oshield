@@ -65,6 +65,8 @@ func (s *Store) DeleteChatSession(ctx context.Context, sessionID, userID string)
 type chatMessageMeta struct {
 	SnapshotMeta     map[string]string         `json:"snapshot_meta,omitempty"`
 	IncidentFeedback []db.ChatIncidentFeedback `json:"incident_feedback,omitempty"`
+	ReferencedNodes  []string                  `json:"referenced_nodes,omitempty"`
+	AuditHighlights  []db.ChatAuditHighlight   `json:"audit_highlights,omitempty"`
 	Provider         string                    `json:"provider,omitempty"`
 	Fallback         bool                      `json:"fallback,omitempty"`
 	FallbackReason   string                    `json:"fallback_reason,omitempty"`
@@ -76,6 +78,8 @@ func (s *Store) AppendChatMessage(ctx context.Context, msg db.ChatMessage) error
 	metaJSON, _ := json.Marshal(chatMessageMeta{
 		SnapshotMeta:     msg.SnapshotMeta,
 		IncidentFeedback: msg.IncidentFeedback,
+		ReferencedNodes:  msg.ReferencedNodes,
+		AuditHighlights:  msg.AuditHighlights,
 		Provider:         msg.Provider,
 		Fallback:         msg.Fallback,
 		FallbackReason:   msg.FallbackReason,
@@ -114,6 +118,8 @@ func (s *Store) ListChatMessages(ctx context.Context, sessionID string) ([]db.Ch
 		if err := json.Unmarshal(metaJSON, &meta); err == nil {
 			m.SnapshotMeta = meta.SnapshotMeta
 			m.IncidentFeedback = meta.IncidentFeedback
+			m.ReferencedNodes = meta.ReferencedNodes
+			m.AuditHighlights = meta.AuditHighlights
 			m.Provider = meta.Provider
 			m.Fallback = meta.Fallback
 			m.FallbackReason = meta.FallbackReason

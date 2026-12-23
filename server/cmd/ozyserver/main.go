@@ -75,6 +75,9 @@ func main() {
 
 	offlineMon := monitor.NewOfflineMonitor(store)
 	go offlineMon.Run(ctx)
+	if serverAPI.Automation != nil {
+		go serverAPI.Automation.Start(ctx)
+	}
 
 	srv := &http.Server{
 		Addr:              ":" + port,

@@ -33,9 +33,10 @@ export function TopNavBar({ onOpenChat, chatOpen = false }) {
     { path: '/nodes', label: t('nav.nodes'), icon: 'dns' },
     { path: '/logs', label: t('nav.logs'), icon: 'warning' },
     { path: '/approvals', label: t('nav.approvals'), icon: 'verified_user' },
+    { path: '/automations', label: t('nav.automations'), icon: 'schedule', ownerOnly: true },
     { path: '/teams', label: t('nav.teams'), icon: 'groups' },
     { path: '/settings', label: t('nav.settings'), icon: 'settings' },
-  ]
+  ].filter((item) => !item.ownerOnly || isOwner)
 
   const isActive = (path) => {
     if (path === '/') return pathname === '/'

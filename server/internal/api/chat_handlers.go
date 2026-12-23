@@ -191,6 +191,8 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 		Fallback:         reply.Fallback,
 		FallbackReason:   reply.FallbackReason,
 		IncidentFeedback: toDBChatFeedback(reply.IncidentFeedback),
+		ReferencedNodes:  reply.ReferencedNodes,
+		AuditHighlights:  toDBAuditHighlights(reply.AuditHighlights),
 		Proposals:        proposals,
 		CreatedAt:        time.Now().UTC(),
 	}
@@ -326,6 +328,8 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 		Fallback:         reply.Fallback,
 		FallbackReason:   reply.FallbackReason,
 		IncidentFeedback: toDBChatFeedback(reply.IncidentFeedback),
+		ReferencedNodes:  reply.ReferencedNodes,
+		AuditHighlights:  toDBAuditHighlights(reply.AuditHighlights),
 		Proposals:        proposals,
 		CreatedAt:        time.Now().UTC(),
 	}
@@ -366,6 +370,17 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 		"fallback":          reply.Fallback,
 		"fallback_reason":   reply.FallbackReason,
 	})
+}
+
+func toDBAuditHighlights(items []engine.AuditHighlight) []db.ChatAuditHighlight {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]db.ChatAuditHighlight, 0, len(items))
+	for _, item := range items {
+		out = append(out, db.ChatAuditHighlight{Timestamp: item.Timestamp, Event: item.Event, Target: item.Target})
+	}
+	return out
 }
 
 func toDBChatFeedback(items []engine.IncidentFeedback) []db.ChatIncidentFeedback {

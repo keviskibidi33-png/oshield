@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
 import { useAuth } from '../../contexts/AuthContext'
@@ -14,7 +15,7 @@ const RECENT_ACTION_WINDOW_MS = 30 * 60 * 1000
 const CHAT_SESSION_STORAGE_KEY = 'ozyshield_chat_session_id'
 
 export function ChatPanel({ nodeId = '', incidentContext = null }) {
-  const { t, lang } = useI18n()
+  const { t, lang, formatRelativeTime } = useI18n()
   const { isOwner } = useAuth()
   const [sessionId, setSessionId] = useState('')
   const [sessions, setSessions] = useState([])
@@ -633,6 +634,40 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
 
               <p className="whitespace-pre-wrap leading-relaxed text-xs md:text-sm">{sanitizeSensitiveText(m.content)}</p>
 
+              {m.role === 'assistant' && m.referenced_nodes?.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant">{t('chat.referencedNodes')}:</span>
+                  {m.referenced_nodes.map((nodeId) => (
+                    <Link
+                      key={nodeId}
+                      to={`/nodes/${encodeURIComponent(nodeId)}`}
+                      className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-primary hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-primary/45"
+                    >
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">dns</span>
+                      {sanitizeSensitiveText(nodeId)}
+                    </Link>
+                  ))}
+                </div>
+              )}
+
+              {m.role === 'assistant' && m.audit_highlights?.length > 0 && (
+                <div className="rounded-xl border border-tertiary/35 bg-tertiary-container/20 px-3 py-2.5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-tertiary">
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">policy</span>
+                    {t('chat.auditRecentTitle')}
+                  </div>
+                  <ul className="space-y-1">
+                    {m.audit_highlights.map((item, idx) => (
+                      <li key={`${item.timestamp}-${idx}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                        <span className="font-mono font-semibold text-on-surface">{sanitizeSensitiveText(item.event)}</span>
+                        {item.target && <span className="font-mono text-on-surface-variant truncate max-w-[14rem]">{sanitizeSensitiveText(item.target)}</span>}
+                        {item.timestamp && <span className="text-[10px] text-on-surface-variant/80">{formatRelativeTime(item.timestamp)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {m.incident_feedback?.length > 0 && (
                 <div className="pt-2 border-t border-outline-variant/60 space-y-2">
                   <div className="text-[11px] font-semibold uppercase text-primary">{t('chat.incidentFeedbackTitle')}</div>
@@ -693,17 +728,24 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
               )}
 
               {m.preventive_tips?.length > 0 && (
-                <div className="pt-2 border-t border-outline-variant/60 space-y-1">
-                  <div className="text-[11px] font-semibold uppercase text-on-surface-variant">{t('chat.preventiveTips')}</div>
-                  <ul className="space-y-1">
+                <details className="chat-preventive group pt-2 border-t border-outline-variant/60">
+                  <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-1 text-[11px] font-semibold uppercase text-on-surface-variant hover:text-on-surface focus-visible:ring-2 focus-visible:ring-primary/40">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="material-symbols-outlined text-primary text-[16px]" aria-hidden="true">tips_and_updates</span>
+                      <span className="truncate">{t('chat.preventiveTips')}</span>
+                      <span className="font-mono text-[10px] normal-case">({m.preventive_tips.length})</span>
+                    </span>
+                    <span className="material-symbols-outlined text-[18px] transition-transform group-open:rotate-180" aria-hidden="true">expand_more</span>
+                  </summary>
+                  <ul className="mt-1.5 space-y-1">
                     {m.preventive_tips.map((tip, idx) => (
                       <li key={idx} className="text-xs text-on-surface-variant flex items-start gap-1.5">
-                        <span className="material-symbols-outlined text-primary text-[14px] mt-0.5">tips_and_updates</span>
+                        <span className="material-symbols-outlined text-primary text-[14px] mt-0.5" aria-hidden="true">tips_and_updates</span>
                         <span>{tip}</span>
                       </li>
                     ))}
                   </ul>
-                </div>
+                </details>
               )}
 
               {m.proposals?.length > 0 && (

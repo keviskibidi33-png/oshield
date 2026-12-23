@@ -141,6 +141,8 @@ func pushBody(eventType string) string {
 		return "La remediación requiere revisión manual."
 	case "vm_down":
 		return "Alerta de VM o servicio caído."
+	case "automation":
+		return "Informe de automatización listo. Abre OzyShield para revisarlo."
 	default:
 		return "Requiere revisión en OzyShield."
 	}

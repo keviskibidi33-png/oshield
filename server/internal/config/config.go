@@ -23,6 +23,11 @@ type Config struct {
 	WebDir            string
 	ArtifactDir       string
 	RunbookDir        string
+	SMTPHost          string
+	SMTPPort          string
+	SMTPUser          string
+	SMTPPass          string
+	SMTPFrom          string
 }
 
 // Load reads .env (if present) and populates Config from environment variables.
@@ -64,6 +69,11 @@ func Load() *Config {
 		WebDir:            getEnv("OZY_WEB_DIR", ""),
 		ArtifactDir:       getEnv("OZY_ARTIFACT_DIR", ""),
 		RunbookDir:        getEnv("OZY_RUNBOOK_DIR", "/app/runbooks"),
+		SMTPHost:          getEnv("OZY_SMTP_HOST", ""),
+		SMTPPort:          getEnv("OZY_SMTP_PORT", "587"),
+		SMTPUser:          getEnv("OZY_SMTP_USER", ""),
+		SMTPPass:          getEnv("OZY_SMTP_PASS", ""),
+		SMTPFrom:          getEnv("OZY_SMTP_FROM", getEnv("OZY_SMTP_USER", "")),
 	}
 }
 

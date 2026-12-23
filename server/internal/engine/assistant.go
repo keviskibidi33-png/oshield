@@ -59,6 +59,13 @@ type IncidentFeedback struct {
 	Params         map[string]string `json:"params,omitempty"`
 }
 
+// AuditHighlight is a recent audit event surfaced as a highlighted chat reference.
+type AuditHighlight struct {
+	Timestamp string `json:"timestamp"`
+	Event     string `json:"event"`
+	Target    string `json:"target"`
+}
+
 // ChatReply is the structured response returned by an Assistant.
 type ChatReply struct {
 	Reply            string               `json:"reply"`
@@ -66,6 +73,8 @@ type ChatReply struct {
 	IncidentFeedback []IncidentFeedback   `json:"incident_feedback,omitempty"`
 	PreventiveTips   []string             `json:"preventive_tips"`
 	ProposedActions  []ChatProposedAction `json:"proposed_actions"`
+	ReferencedNodes  []string             `json:"referenced_nodes,omitempty"`
+	AuditHighlights  []AuditHighlight     `json:"audit_highlights,omitempty"`
 	Model            string               `json:"model,omitempty"`
 	Provider         string               `json:"provider,omitempty"`
 	Fallback         bool                 `json:"fallback,omitempty"`
@@ -360,7 +369,54 @@ func ValidateAndClampReply(reply ChatReply, snap InfrastructureSnapshot) ChatRep
 		valid = append(valid, p)
 	}
 	reply.ProposedActions = valid
+	reply.ReferencedNodes = referencedNodes(reply.Reply, snap)
+	reply.AuditHighlights = auditHighlightsForReply(reply.Reply, snap)
 	return reply
+}
+
+func referencedNodes(text string, snap InfrastructureSnapshot) []string {
+	lower := strings.ToLower(text)
+	if lower == "" {
+		return nil
+	}
+	var out []string
+	for _, node := range snap.Nodes {
+		id := strings.ToLower(node.NodeID)
+		name := strings.ToLower(node.Name)
+		if (id != "" && strings.Contains(lower, id)) || (len(name) >= 3 && strings.Contains(lower, name)) {
+			out = append(out, node.NodeID)
+			if len(out) >= 8 {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func auditHighlightsForReply(text string, snap InfrastructureSnapshot) []AuditHighlight {
+	if len(snap.RecentAudit) == 0 {
+		return nil
+	}
+	lower := normalizeChatText(text)
+	mentionsAudit := false
+	for _, kw := range []string{"audit", "login", "acceso", "autentic", "seguridad", "intento", "failed"} {
+		if strings.Contains(lower, kw) {
+			mentionsAudit = true
+			break
+		}
+	}
+	if !mentionsAudit {
+		return nil
+	}
+	limit := len(snap.RecentAudit)
+	if limit > 5 {
+		limit = 5
+	}
+	out := make([]AuditHighlight, 0, limit)
+	for _, a := range snap.RecentAudit[:limit] {
+		out = append(out, AuditHighlight{Timestamp: a.Timestamp, Event: a.Event, Target: a.Target})
+	}
+	return out
 }
 
 // IsIncidentQuery reports whether a user message asks about incidents, diagnosis, or remediation.

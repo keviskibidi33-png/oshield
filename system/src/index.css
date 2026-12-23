@@ -221,6 +221,8 @@ body.chat-drawer-open { overflow: hidden; }
 .chat-history > summary::-webkit-details-marker { display: none; }
 .chat-history > summary::marker { content: ''; }
 .chat-history[open] > summary { color: rgb(var(--color-primary)); }
+.chat-preventive > summary::-webkit-details-marker { display: none; }
+.chat-preventive > summary::marker { content: ''; }
 .incident-disclosure > summary::-webkit-details-marker { display: none; }
 .incident-disclosure > summary::marker { content: ''; }
 .incident-disclosure-chevron { transition: transform 180ms ease; }

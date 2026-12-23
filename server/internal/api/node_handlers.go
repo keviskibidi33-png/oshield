@@ -15,13 +15,13 @@ import (
 var nodeIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 var allowedArtifacts = map[string]struct{}{
-	"ozyagent-linux-amd64": {},
-	"ozyagent-linux-arm64": {},
-	"ozy-exec-linux-amd64": {},
-	"ozy-exec-linux-arm64": {},
-	"SHA256SUMS":           {},
-	"allowlist-docker.yaml": {},
-	"allowlist-pve.yaml":    {},
+	"ozyagent-linux-amd64":    {},
+	"ozyagent-linux-arm64":    {},
+	"ozy-exec-linux-amd64":    {},
+	"ozy-exec-linux-arm64":    {},
+	"SHA256SUMS":              {},
+	"allowlist-docker.yaml":   {},
+	"allowlist-pve.yaml":      {},
 	"docker-socket-proxy.yml": {},
 }
 

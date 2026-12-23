@@ -226,9 +226,60 @@ type Store interface {
 	GetChatProposal(ctx context.Context, proposalID string) (ChatProposal, bool, error)
 	MarkChatProposalMaterialized(ctx context.Context, proposalID, incidentID string) error
 
+	// Automation scheduled read-only AI audits
+	CreateAutomation(ctx context.Context, auto Automation) error
+	ListAutomations(ctx context.Context) ([]Automation, error)
+	GetAutomation(ctx context.Context, id string) (Automation, bool, error)
+	UpdateAutomation(ctx context.Context, auto Automation) error
+	DeleteAutomation(ctx context.Context, id string) error
+	ClaimDueAutomation(ctx context.Context, id string, now, nextRun time.Time) (bool, error)
+	UpdateAutomationRunState(ctx context.Context, id string, nextRun, lastRun *time.Time, status, errMsg string) error
+	CreateAutomationRun(ctx context.Context, run AutomationRun) error
+	UpdateAutomationRun(ctx context.Context, run AutomationRun) error
+	ListAutomationRuns(ctx context.Context, automationID string, limit int) ([]AutomationRun, error)
+	GetAutomationRun(ctx context.Context, id string) (AutomationRun, bool, error)
+
 	// AI Settings
 	GetAISettings(ctx context.Context) (AISettingsRecord, bool, error)
 	UpsertAISettings(ctx context.Context, rec AISettingsRecord) error
+}
+
+// Automation is a scheduled read-only AI audit owned by the operator.
+type Automation struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Prompt      string     `json:"prompt"`
+	Schedule    string     `json:"schedule"` // 5-field cron expression
+	Timezone    string     `json:"timezone"`
+	ScopeNodeID string     `json:"scope_node_id,omitempty"`
+	Model       string     `json:"model,omitempty"`
+	Enabled     bool       `json:"enabled"`
+	NotifyPush  bool       `json:"notify_push"`
+	NotifyEmail bool       `json:"notify_email"`
+	EmailTo     string     `json:"email_to,omitempty"`
+	NextRunAt   *time.Time `json:"next_run_at,omitempty"`
+	LastRunAt   *time.Time `json:"last_run_at,omitempty"`
+	LastStatus  string     `json:"last_status,omitempty"`
+	LastError   string     `json:"last_error,omitempty"`
+	CreatedBy   string     `json:"created_by,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// AutomationRun is one execution of a scheduled automation.
+type AutomationRun struct {
+	ID               string     `json:"id"`
+	AutomationID     string     `json:"automation_id"`
+	Trigger          string     `json:"trigger"` // schedule | manual
+	Status           string     `json:"status"`  // running | completed | failed
+	Summary          string     `json:"summary,omitempty"`
+	Report           string     `json:"report,omitempty"`
+	Findings         int        `json:"findings"`
+	CriticalFindings int        `json:"critical_findings"`
+	Error            string     `json:"error,omitempty"`
+	StartedAt        time.Time  `json:"started_at"`
+	CompletedAt      *time.Time `json:"completed_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 // AISettingsRecord represents the singleton AI engine configuration stored in the database.
@@ -281,6 +332,13 @@ type ChatIncidentFeedback struct {
 	Params         map[string]string `json:"params,omitempty"`
 }
 
+// ChatAuditHighlight is a recent audit event persisted as a highlighted chat reference.
+type ChatAuditHighlight struct {
+	Timestamp string `json:"timestamp"`
+	Event     string `json:"event"`
+	Target    string `json:"target"`
+}
+
 // ChatMessage represents a single user or assistant turn in a chat session.
 type ChatMessage struct {
 	ID               string                 `json:"id"`
@@ -294,6 +352,8 @@ type ChatMessage struct {
 	Fallback         bool                   `json:"fallback,omitempty"`
 	FallbackReason   string                 `json:"fallback_reason,omitempty"`
 	IncidentFeedback []ChatIncidentFeedback `json:"incident_feedback,omitempty"`
+	ReferencedNodes  []string               `json:"referenced_nodes,omitempty"`
+	AuditHighlights  []ChatAuditHighlight   `json:"audit_highlights,omitempty"`
 	SnapshotMeta     map[string]string      `json:"snapshot_meta,omitempty"`
 	Proposals        []ChatProposal         `json:"proposals,omitempty"`
 	CreatedAt        time.Time              `json:"created_at"`
@@ -301,43 +361,48 @@ type ChatMessage struct {
 
 // MemoryStore is an in-memory, thread-safe implementation of Store for unit tests.
 type MemoryStore struct {
-	mu            sync.RWMutex
-	nodes         map[string]Node
-	incidents     []Incident
-	users         map[string]UserRecord
-	refreshTokens map[string]RefreshTokenRecord
-	nodeTokens    map[string]NodeTokenRecord
-	enrollTokens  map[string]EnrollTokenRecord
-	devices       map[string]DeviceRecord
-	fcmTokens     map[string]string // token -> userID
-	actions       map[string]ActionRecord
-	approvals     map[string]ApprovalRecord
-	nonces        map[string]time.Time
-	chatSessions  map[string]ChatSession
-	chatMessages  map[string][]ChatMessage
-	chatProposals map[string]ChatProposal
-	aiSettings    *AISettingsRecord
-	audit         []AuditEntry
+	mu             sync.RWMutex
+	nodes          map[string]Node
+	incidents      []Incident
+	users          map[string]UserRecord
+	refreshTokens  map[string]RefreshTokenRecord
+	nodeTokens     map[string]NodeTokenRecord
+	enrollTokens   map[string]EnrollTokenRecord
+	devices        map[string]DeviceRecord
+	fcmTokens      map[string]string // token -> userID
+	actions        map[string]ActionRecord
+	approvals      map[string]ApprovalRecord
+	nonces         map[string]time.Time
+	chatSessions   map[string]ChatSession
+	chatMessages   map[string][]ChatMessage
+	chatProposals  map[string]ChatProposal
+	automations    map[string]Automation
+	automationRuns map[string]AutomationRun
+	aiSettings     *AISettingsRecord
+	audit          []AuditEntry
 }
 
 // NewMemoryStore initializes a MemoryStore instance.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		nodes:         make(map[string]Node),
-		incidents:     make([]Incident, 0),
-		users:         make(map[string]UserRecord),
-		refreshTokens: make(map[string]RefreshTokenRecord),
-		nodeTokens:    make(map[string]NodeTokenRecord),
-		enrollTokens:  make(map[string]EnrollTokenRecord),
-		devices:       make(map[string]DeviceRecord),
-		fcmTokens:     make(map[string]string),
-		actions:       make(map[string]ActionRecord),
-		approvals:     make(map[string]ApprovalRecord),
-		nonces:        make(map[string]time.Time),
-		chatSessions:  make(map[string]ChatSession),
-		chatMessages:  make(map[string][]ChatMessage),
-		chatProposals: make(map[string]ChatProposal),
-		audit:         make([]AuditEntry, 0),
+		nodes:          make(map[string]Node),
+		incidents:      make([]Incident, 0),
+		users:          make(map[string]UserRecord),
+		refreshTokens:  make(map[string]RefreshTokenRecord),
+		nodeTokens:     make(map[string]NodeTokenRecord),
+		enrollTokens:   make(map[string]EnrollTokenRecord),
+		devices:        make(map[string]DeviceRecord),
+		fcmTokens:      make(map[string]string),
+		actions:        make(map[string]ActionRecord),
+		approvals:      make(map[string]ApprovalRecord),
+		nonces:         make(map[string]time.Time),
+		chatSessions:   make(map[string]ChatSession),
+		chatMessages:   make(map[string][]ChatMessage),
+		chatProposals:  make(map[string]ChatProposal),
+		automations:    make(map[string]Automation),
+		automationRuns: make(map[string]AutomationRun),
+		aiSettings:     nil,
+		audit:          make([]AuditEntry, 0),
 	}
 }
 

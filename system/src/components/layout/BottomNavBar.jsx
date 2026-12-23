@@ -1,17 +1,20 @@
 import { Link, useLocation } from 'react-router-dom'
 import { useI18n } from '../../contexts/I18nContext'
+import { useAuth } from '../../contexts/AuthContext'
 
 export function BottomNavBar({ criticalCount = 0 }) {
   const { pathname } = useLocation()
   const { t } = useI18n()
+  const { isOwner } = useAuth()
 
   const tabs = [
     { path: '/', label: t('nav.dashboard'), icon: 'dashboard' },
     { path: '/nodes', label: t('nav.nodes'), icon: 'dns' },
     { path: '/logs', label: t('nav.logs'), icon: 'warning', badge: criticalCount },
     { path: '/approvals', label: t('nav.approvals'), icon: 'verified_user' },
+    { path: '/automations', label: t('nav.automations'), icon: 'schedule', ownerOnly: true },
     { path: '/settings', label: t('nav.settings'), icon: 'settings' },
-  ]
+  ].filter((tab) => !tab.ownerOnly || isOwner)
 
   const isActive = (path) => (path === '/' ? pathname === '/' : pathname.startsWith(path))
 
@@ -20,7 +23,7 @@ export function BottomNavBar({ criticalCount = 0 }) {
       aria-label="Mobile navigation"
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="grid grid-cols-5 h-[68px] mobile-nav-safe">
+      <div className={`grid ${isOwner ? 'grid-cols-6' : 'grid-cols-5'} h-[68px] mobile-nav-safe`}>
         {tabs.map((tab) => {
           const active = isActive(tab.path)
           return (

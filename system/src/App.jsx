@@ -15,6 +15,7 @@ import { AssistantView } from './features/chat/AssistantView'
 import { ChatDrawer } from './features/chat/ChatDrawer'
 import { ApprovalsView } from './features/approvals/ApprovalsView'
 import { AdminView } from './components/admin/AdminView'
+import { AutomationsView } from './features/automations/AutomationsView'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { NotificationProvider } from './contexts/NotificationContext'
 import { checkServerHealth, getApiBase } from './lib/api'
@@ -92,6 +93,7 @@ function AppShell() {
                   <Route path="/logs" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><LogsView /></div>} />
                   <Route path="/approvals" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><ApprovalsView /></div>} />
                   <Route path="/admin" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><AdminView /></div>} />
+                  <Route path="/automations" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><AutomationsView /></div>} />
                   <Route path="/incidents/:id" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><IncidentView onOpenChat={(ctx) => { setChatContext(ctx || null); setChatOpen(true) }} /></div>} />
                   <Route path="/assistant" element={<AssistantView />} />
                   <Route path="/devices/enroll" element={<div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 min-h-full"><EnrollDeviceView /></div>} />

@@ -42,11 +42,19 @@ type SnapNode struct {
 	Telemetry *db.NodeTelemetry `json:"telemetry,omitempty"`
 }
 
+// SnapAudit is a sanitized recent audit event highlighted in AI replies.
+type SnapAudit struct {
+	Timestamp string `json:"ts"`
+	Event     string `json:"event"`
+	Target    string `json:"target"`
+}
+
 // InfrastructureSnapshot holds sanitized live cluster state for proactive AI chat.
 type InfrastructureSnapshot struct {
 	RawXML          string
 	Allowlists      map[string]catalog.NodeAllowlist
 	Nodes           []SnapNode
+	RecentAudit     []SnapAudit
 	ActiveIncidents []SnapIncidentSummary
 	NodesTotal      int
 	NodesOnline     int
@@ -143,17 +151,12 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		}
 	}
 
-	type snapAudit struct {
-		TS     string `json:"ts"`
-		Event  string `json:"event"`
-		Target string `json:"target"`
-	}
-	var snapAudits []snapAudit
+	var snapAudits []SnapAudit
 	for _, a := range audits {
-		snapAudits = append(snapAudits, snapAudit{
-			TS:     a.Timestamp.Format(time.RFC3339),
-			Event:  sanitizeSnapText(a.Event, 48),
-			Target: sanitizeSnapText(a.TargetID, 64),
+		snapAudits = append(snapAudits, SnapAudit{
+			Timestamp: a.Timestamp.Format(time.RFC3339),
+			Event:     sanitizeSnapText(a.Event, 48),
+			Target:    sanitizeSnapText(a.TargetID, 64),
 		})
 	}
 
@@ -172,6 +175,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		RawXML:          "<INFRASTRUCTURE_SNAPSHOT>\n" + rawStr + "\n</INFRASTRUCTURE_SNAPSHOT>",
 		Allowlists:      allowlists,
 		Nodes:           snapNodes,
+		RecentAudit:     snapAudits,
 		ActiveIncidents: activeIncs,
 		NodesTotal:      len(snapNodes),
 		NodesOnline:     onlineCount,
