@@ -78,7 +78,7 @@ func NextRun(schedule, timezone string, from time.Time) (time.Time, error) {
 					continue
 				}
 				candidate := time.Date(date.Year(), date.Month(), date.Day(), hour, minute, 0, 0, loc)
-				if !candidate.Before(from) {
+				if candidate.After(from) {
 					return candidate.UTC(), nil
 				}
 			}

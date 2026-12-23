@@ -242,6 +242,26 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
   - APK debug actualizada en `C:\Users\Lenovo\Desktop\OzyShield-debug.apk` (~32.3 MB).
 - Commit desplegado: `545ff1f` en `main` y `feat/hitl-remediation`.
 
+## Automatizaciones programadas y chat con referencias visuales (2026-12-23)
+- Chat:
+  - Recomendaciones preventivas ahora son un `<details>` colapsado por defecto con contador; solo los planes de incidente real quedan visibles.
+  - Respuesta estructurada incluye `referenced_nodes` (chips clicables a `/nodes/:id`) y `audit_highlights` (tarjeta compacta de auditoría reciente) validados contra el snapshot y persistidos en `chat_messages.snapshot_meta`.
+- Módulo **Automatizaciones** (owner):
+  - Migración `0006_automations.sql`: tablas `automations` y `automation_runs`.
+  - CRUD `/v1/automations`, ejecución manual `/v1/automations/{id}/run`, historial `/v1/automations/{id}/runs`.
+  - Scheduler en Go cada 30s con claim atómico (`next_run_at`) y cron de 5 campos con zona horaria.
+  - Ejecuciones de solo lectura con snapshot real + runbooks; no ejecutan remediaciones ni HITL; guardan informe, resumen, hallazgos y errores.
+  - UI `/automations` con tarjetas, próxima/última ejecución, activar/pausar, ejecutar ahora, editar, eliminar, modal de creación (diaria/semanal/hora/cron), visor de informe e historial; accesos en nav superior e inferior (owner).
+  - Notificación push FCM (`automation`) y correo SMTP opcional vía `OZY_SMTP_HOST/PORT/USER/PASS/FROM`; si SMTP falta, el informe queda en UI.
+  - Timeout IA ampliado a 50s y `WriteTimeout` a 65s para informes largos.
+- Verificación producción:
+  - Automatización de prueba creada, ejecutada (informe IA real de ~7 KB, hallazgos y críticos), historial consultado y eliminada.
+  - Playwright escritorio: `/automations` renderiza tarjeta/modal; chat muestra chips `pve`/`vm100`, tarjeta de auditoría reciente y `Recomendaciones preventivas (5)` colapsada que se expande al clic; 0 errores de consola.
+  - Playwright móvil `390x844`: `/automations` y nav inferior owner sin overflow.
+  - `server go test ./...` OK (incluye tests de cron, scheduler y API de automatizaciones); `system vitest` 19 archivos/47 pruebas OK; build Vite OK.
+- Commits desplegados: `68c5f90` (módulo + UI + chat) y `b558624` (timeout IA). Runbook nuevo: `docs/runbooks/automations.md`.
+- Pendiente siguiente fase: inventario de paquetes/imágenes + OSV.dev/Trivy para vulnerabilidades reales y plantillas de auditoría de dependencias.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
