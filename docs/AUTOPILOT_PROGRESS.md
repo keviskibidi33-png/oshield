@@ -276,6 +276,15 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
   - Auditoría revisada: no había fallos recientes contra la cuenta owner; los fallos registrados eran contra `asasd@cmr.com`. El owner válido es `ozy@gmail.com` (no `sistemas@geofal.com.pe`, que es la cuenta de Cloudflare).
 - Verificación: Playwright 1366×900 y 390×844 sin overflow ni errores de consola; KPI navega a `/nodes`; modal de servicio Docker, modal de proyecto con imagen/puertos y modal de invitado PVE renderizan; 17 proyectos/44 contenedores en `vm100`. APK debug actualizada. Commits `db92242`, `cf17b11` y el de esta corrección de login.
 
+## UI pulida, notificaciones toast, filas anuladas y etiquetas Coolify (2026-12-23)
+- KPI cards agregadas con hover más claro (`hover:bg-surface-container-high/80`) y transición.
+- Alertas de estado en Incidentes y Automatizaciones ahora son **toasts flotantes** auto-dismiss (`Toast.jsx`) en lugar de cuadros fijos.
+- Logs: filas `annulled/rejected/cancelled` atenuadas (`opacity-55`, hover `opacity-80`) para diferenciarlas visualmente.
+- Agente `0.7.0`: inventario Docker incluye etiquetas Coolify (`coolify.resourceName`, `coolify.projectName`, `coolify.serviceName`) y puertos.
+- UI de nodo usa el nombre de recurso Coolify como nombre amigable del proyecto (`api-camp-crm`, `crm-core-camp`, `geofal-crm-core`, `api-crm-geofal`, `glitchtip-...`, etc.) y muestra detalles de Coolify en el modal de contenedor.
+- Chat: snapshot y matching incluyen recursos Coolify; verificado en producción que responde con los 44 contenedores, recursos Coolify y apps (`crm-core-camp`, `api-camp-crm`, etc.). Sobre “crm-camp”: no existe un contenedor con ese nombre literal; los contenedores reales tienen UUID/nombre de recurso Coolify (`crm-core-camp`, `api-camp-crm`, `bucket-crm-camp`, `db-campo-crm`).
+- Verificación Playwright: `/nodes/vm100` muestra etiquetas Coolify, `/logs` con 2 filas atenuadas, 0 errores de consola. APK debug actualizada. Commit `fe6f5bd` desplegado.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
