@@ -97,7 +97,7 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	// 8. Production SPA serving from the same origin when OZY_WEB_DIR is configured.
 	if api.Cfg != nil && api.Cfg.WebDir != "" {
 		if info, err := os.Stat(api.Cfg.WebDir); err == nil && info.IsDir() {
-			mux.HandleFunc("GET /", serveSPA(api.Cfg.WebDir))
+			mux.HandleFunc("GET /", chain(serveSPA(api.Cfg.WebDir), cors))
 		}
 	}
 }
