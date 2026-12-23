@@ -127,6 +127,19 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Pendientes funcionales sugeridos: agente en `pve`/breakglass, evitar incidentes ruidosos de healthcheck dockerd en syslog, ampliar integración Coolify/Proxmox y autopilot persistente con reviewer/subagentes.
 - Recordatorio seguridad: rotar contraseñas de `pve`, VM100, owner y Coolify expuestas en conversación; eliminar llave temporal `ozyshield-autopilot-temp` de `authorized_keys` de VM100 al terminar; borrar archivos temporales locales con credenciales.
 
+## Cierre de sesión: PVE real y limpieza (2026-12-23)
+- Agente real también instalado en el hipervisor Proxmox `pve` (`192.168.18.240`, Proxmox 9.3.1) mediante instalador remoto autenticado:
+  - Nodo `pve` registrado: `agent_version=0.2.0`, `mode=dry_run`, heartbeat real.
+  - Servicios PVE detectados activos: `pveproxy`, `pvedaemon`, `pvestatd`.
+  - `ozyagent` sin privilegios con regla `sudoers` limitada a `qm status *`; watcher PVE lee `qm status` correctamente.
+  - Inventario real de PVE: VM `100` (Ubuntu-Server, running) y CT `101` (`pbs`, running). Solo VM 100 está permitida en `deploy/pve/allowlist.yaml`.
+- Producción ahora tiene dos nodos reales: `vm100` (`ubuntu-geofal`, Docker/Coolify, enforce) y `pve` (hipervisor Proxmox, dry_run).
+- Limpieza de incidentes:
+  - Producción: eliminados 24 incidentes de pruebas E2E (`ozy-canary`) y ruido de healthchecks `dockerd`; queda 1 incidente real de log de sistema (`dockerd copy stream failed` 04:16 UTC). Contenedor de prueba `ozy-canary` eliminado.
+  - Base local de pruebas: eliminados todos los incidentes mock (`inc_sim_*`, `inc_offline_*`); quedan 0.
+- Incidentes reales ahora se generan solo desde agentes reales; ya no hay nodos `simulator` en producción.
+- Pendiente de seguridad/operación: rotar credenciales expuestas, limpiar llaves temporales, decidir si se monitorea CT 101, implementar investigación read-only adicional (cron/timers/Proxmox API) y APK/FCM.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
