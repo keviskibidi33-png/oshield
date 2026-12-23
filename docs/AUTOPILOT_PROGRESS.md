@@ -151,6 +151,30 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Chat: implementada restauración de la conversación activa desde PostgreSQL (`ozyshield_chat_session_id` en localStorage); el historial ya estaba persistido en backend pero la UI iniciaba vacía. 21 pruebas frontend pasan.
 - Pendiente/discutido: memoria de largo plazo y workspace de investigación por incidente/nodo (no implementado aún); recomendación: nativo en Go/PostgreSQL, no LangChain.
 
+## Acceso LAN, credenciales y APK (2026-12-23 tarde)
+- Red VM100: IP LAN estática configurada en `/etc/netplan/50-cloud-init.yaml` (`dhcp4: false`, `192.168.18.250/24`, gateway `192.168.18.1`). No cambia al reiniciar.
+- PVE: VM 100 tiene `onboot: 1`; arranca con el host.
+- Login owner producción reiniciado de nuevo; TOTP y dispositivo de prueba anteriores reseteados para permitir enrolar el teléfono real.
+  - Credenciales actuales guardadas en `C:\Users\Lenovo\Desktop\OzyShield_Acceso.txt` y `C:\Users\Lenovo\Documents\OzyShield_Acceso.txt` (fuera del repo).
+  - Email owner: `ozy@gmail.com`.
+  - Backend/frontend local de pruebas detenidos para evitar confusión con producción.
+- Se descargó Android SDK command-line tools en `C:\Users\Lenovo\AppData\Local\Android\Sdk`.
+  - Instalados: `platform-tools`, `platforms/android-37.0`, `build-tools/37.0.0`.
+  - `system/android/local.properties` apunta al SDK.
+  - Build Gradle debug en ejecución; resultado pendiente en esta bitácora.
+- Coolify NO se elimina: aloja otras apps y el proxy del servidor. OzyShield ya está accesible directo por LAN en `http://192.168.18.250:7823`; Coolify solo se requiere para redeploy/gestión.
+- FCM pendiente de service account (ver notas de respuesta).
+
+## APK debug LAN construida (2026-12-23)
+- Android SDK instalado en `C:\Users\Lenovo\AppData\Local\Android\Sdk` (`platform-tools`, `platforms/android-37.0`, `build-tools/37.0.0`).
+- APK debug compilada con `VITE_API_BASE_URL=http://192.168.18.250:7823/v1` y manifiesto debug con `usesCleartextTraffic=true` solo para pruebas LAN.
+- APK disponible en `C:\Users\Lenovo\Desktop\OzyShield-debug.apk` (~32 MB).
+- Verificado que el bundle JS dentro del APK contiene la URL LAN `192.168.18.250:7823`.
+- La APK release de producción deberá compilarse sin cleartext y con HTTPS/Tailscale y keystore de firma.
+- IP LAN VM100 es estática (`/etc/netplan/50-cloud-init.yaml`, `dhcp4: false`, `192.168.18.250/24`) y VM100 tiene `onboot: 1`: no cambia al reiniciar.
+- Credenciales owner actuales: ver `C:\Users\Lenovo\Desktop\OzyShield_Acceso.txt`; TOTP/dispositivos de prueba reseteados para enrolar el teléfono real.
+- Pendiente FCM: falta service account Firebase del proyecto `ozyshield-geofal` en servidor (`FCM_SERVICE_ACCOUNT_FILE` o `FCM_SERVICE_ACCOUNT_JSON`). `google-services.json` cliente ya está en `system/android/app/`.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
