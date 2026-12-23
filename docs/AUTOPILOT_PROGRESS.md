@@ -175,6 +175,12 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Credenciales owner actuales: ver `C:\Users\Lenovo\Desktop\OzyShield_Acceso.txt`; TOTP/dispositivos de prueba reseteados para enrolar el teléfono real.
 - Pendiente FCM: falta service account Firebase del proyecto `ozyshield-geofal` en servidor (`FCM_SERVICE_ACCOUNT_FILE` o `FCM_SERVICE_ACCOUNT_JSON`). `google-services.json` cliente ya está en `system/android/app/`.
 
+## FCM configurado (2026-12-23)
+- Service account `ozyshield-fcm-sender` del proyecto `ozyshield-geofal` validado con OAuth (`firebase.messaging` scope); JSON guardado en VM100 en `/data/ozyshield/secrets/fcm-service-account.json` (0600, fuera del repo).
+- `docker-compose.yml` monta el JSON read-only en `/app/secrets/fcm-service-account.json` y define `FCM_SERVICE_ACCOUNT_FILE`.
+- Desplegado en producción (commit `8ff02eb`); contenedor confirma variable y archivo montado; sin warnings de FCM al iniciar.
+- Pendiente: instalar APK debug en teléfono físico (no hay dispositivo ADB conectado), iniciar sesión, aceptar notificaciones y verificar que `fcm_tokens` > 0 y llegue push real.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
