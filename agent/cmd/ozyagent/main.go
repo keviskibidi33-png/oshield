@@ -23,6 +23,7 @@ import (
 	"github.com/ozyshield/ozyshield-agent/internal/monitor"
 	"github.com/ozyshield/ozyshield-agent/internal/trust"
 	"github.com/ozyshield/ozyshield-agent/internal/watch"
+	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
 func main() {
@@ -73,8 +74,13 @@ func main() {
 	var pveWatcher *watch.PVEWatcher
 
 	if cfg.Mode == "pve" {
-		pveWatcher = watch.NewPVEWatcher([]string{"100"})
-		dm := deadman.NewSwitch(cfg.ServerURL, "100", os.Getenv("OZY_FCM_SA_FILE"), os.Getenv("OZY_FCM_TOKENS_FILE"))
+		vmIDs := configuredPVEVMs(cfg.AllowlistPath)
+		pveWatcher = watch.NewPVEWatcher(vmIDs)
+		dmVM := "100"
+		if len(vmIDs) > 0 {
+			dmVM = vmIDs[0]
+		}
+		dm := deadman.NewSwitch(cfg.ServerURL, dmVM, os.Getenv("OZY_FCM_SA_FILE"), os.Getenv("OZY_FCM_TOKENS_FILE"))
 		go dm.Run(ctx, deadman.DefaultInterval)
 
 		bgAddr := os.Getenv("OZY_BREAKGLASS_ADDR")
@@ -202,4 +208,14 @@ func inferService(path string) string {
 		}
 	}
 	return "system"
+}
+
+func configuredPVEVMs(allowlistPath string) []string {
+	raw, err := os.ReadFile(allowlistPath)
+	if err == nil {
+		if parsed, parseErr := catalog.ParseAllowlist(raw); parseErr == nil && len(parsed.AllowedVMIDs) > 0 {
+			return parsed.AllowedVMIDs
+		}
+	}
+	return []string{"100"}
 }

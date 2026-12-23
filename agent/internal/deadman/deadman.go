@@ -56,6 +56,9 @@ func NewSwitch(healthURL, vmID, fcmSAFile, fcmTokensFile string) *Switch {
 		fcmTokensFile: fcmTokensFile,
 		httpClient:    &http.Client{Timeout: 4 * time.Second},
 		cmdRunner: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "qm" {
+				return exec.CommandContext(ctx, "sudo", append([]string{"-n", "qm"}, args...)...).CombinedOutput()
+			}
 			return exec.CommandContext(ctx, name, args...).CombinedOutput()
 		},
 	}

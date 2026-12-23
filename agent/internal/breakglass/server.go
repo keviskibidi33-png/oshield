@@ -39,7 +39,7 @@ func NewServer(addr, trustedKeysDir, totpSecretFile string, dm *deadman.Switch) 
 		totpSecretFile: totpSecretFile,
 		deadman:        dm,
 		qmStatusFn: func(ctx context.Context) string {
-			out, err := exec.CommandContext(ctx, "qm", "status", "100").CombinedOutput()
+			out, err := exec.CommandContext(ctx, "sudo", "-n", "qm", "status", "100").CombinedOutput()
 			if err != nil {
 				return "unknown"
 			}

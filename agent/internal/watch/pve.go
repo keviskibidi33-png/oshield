@@ -22,6 +22,9 @@ func NewPVEWatcher(vmIDs []string) *PVEWatcher {
 	return &PVEWatcher{
 		vmIDs: vmIDs,
 		runner: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if name == "qm" {
+				return exec.CommandContext(ctx, "sudo", append([]string{"-n", "qm"}, args...)...).CombinedOutput()
+			}
 			return exec.CommandContext(ctx, name, args...).CombinedOutput()
 		},
 	}

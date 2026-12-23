@@ -103,9 +103,13 @@ if [[ "${MODE}" == "docker" && -S /var/run/docker.sock ]] && command -v docker >
   fi
 fi
 
-# 5. Restricted sudoers rule for ozy-exec only.
+# 5. Restricted sudoers rules: ozy-exec for remediations, plus read-only qm status on pve.
 SUDOERS_TMP="$(mktemp)"
 echo "ozyagent ALL=(root) NOPASSWD: /usr/local/bin/ozy-exec" > "${SUDOERS_TMP}"
+if [[ "${MODE}" == "pve" ]]; then
+  QM_BIN="$(command -v qm || echo /usr/sbin/qm)"
+  echo "ozyagent ALL=(root) NOPASSWD: ${QM_BIN} status *" >> "${SUDOERS_TMP}"
+fi
 chmod 0440 "${SUDOERS_TMP}"
 visudo -cf "${SUDOERS_TMP}" >/dev/null
 install -m 0440 -o root -g root "${SUDOERS_TMP}" /etc/sudoers.d/ozyshield
