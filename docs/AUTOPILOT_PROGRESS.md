@@ -285,6 +285,18 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Chat: snapshot y matching incluyen recursos Coolify; verificado en producción que responde con los 44 contenedores, recursos Coolify y apps (`crm-core-camp`, `api-camp-crm`, etc.). Sobre “crm-camp”: no existe un contenedor con ese nombre literal; los contenedores reales tienen UUID/nombre de recurso Coolify (`crm-core-camp`, `api-camp-crm`, `bucket-crm-camp`, `db-campo-crm`).
 - Verificación Playwright: `/nodes/vm100` muestra etiquetas Coolify, `/logs` con 2 filas atenuadas, 0 errores de consola. APK debug actualizada. Commit `fe6f5bd` desplegado.
 
+## Integración Coolify, chat formateado y hover KPI (2026-12-23)
+- Hover KPI corregido: `.dashboard-metric { background: transparent !important }` sobrescribía Tailwind; se agregó regla explícita `button.dashboard-metric:hover/focus-visible` con `surface-container-high/.85`. Verificado por Playwright (`transparent` → `rgba(218,227,218,0.85)`).
+- Chat con formato estructurado (`FormattedMessage.jsx`): renderiza encabezados, listas con guiones, listas numeradas, párrafos cortos, negritas y código; divide párrafos largos en bloques legibles. Prompt actualizado para pedir secciones cortas y listas.
+- Integración Coolify de solo lectura:
+  - `internal/coolify` consulta `GET /api/v1/applications` con token montado read-only en `/app/secrets/coolify-api-token`; variables `OZY_COOLIFY_API_URL`/`OZY_COOLIFY_API_TOKEN_FILE`.
+  - Chat y automatizaciones reciben `<COOLIFY_APPS>` con apps, estado, build_pack, FQDN, `updated_at`, `last_online_at` y `container_present`.
+  - Verificado: consulta “¿El contenedor ozydb está funcionando o hubo una caída?” responde claro: app Coolify `Ozydb` en `exited:unhealthy`, sin contenedor; `ozyshield-db` sigue running/healthy.
+  - Las etiquetas Coolify (`coolify.resourceName`, `projectName`, `serviceName`) del agente ya exponen apps como `api-camp-crm`, `crm-core-camp`, `geofal-crm-core`, `api-crm-geofal`.
+- Logs: filas anuladas/rechazadas atenuadas; notificaciones de estado ahora son toasts flotantes.
+- Verificación: `server go test ./...` OK (incluye tests `internal/coolify`), `agent go test ./...` OK, `system vitest` 19/47 OK, build Vite/Android OK. Playwright: hover KPI cambia, chat Coolify responde con `exited:unhealthy`, respuesta formateada en 7 bloques, 0 errores de consola.
+- Commit desplegado: `7a21820`. APK debug actualizada. Pendiente: logs completos de build/deploy de Coolify (la API usada entrega estado/fechas; el detalle histórico está en Coolify).
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
