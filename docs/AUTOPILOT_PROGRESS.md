@@ -140,6 +140,14 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Incidentes reales ahora se generan solo desde agentes reales; ya no hay nodos `simulator` en producción.
 - Pendiente de seguridad/operación: rotar credenciales expuestas, limpiar llaves temporales, decidir si se monitorea CT 101, implementar investigación read-only adicional (cron/timers/Proxmox API) y APK/FCM.
 
+## Verificación del incidente `copy stream failed` (2026-12-23)
+- Confirmado en VM100: la línea exacta existe en `/var/log/syslog` y `journalctl _COMM=dockerd`:
+  `2026-12-23T04:16:22.257007+00:00 ubuntu-geofal dockerd[989]: ... level=error msg="copy stream failed" error="reading from a closed fifo" stream=stderr`.
+- No es un incidente mock ni un fallo de contenedor: al mismo segundo aparecen errores adyacentes de `docker exec` intentando ejecutar `ss` y `netstat` en contenedores donde no existen; al cerrarse esos exec temporales, dockerd registra `copy stream failed`.
+- Agente ajustado para ignorar ruido estructurado `level=warning`/healthcheck/fsverity; el incidente real de nivel `error` se conserva.
+- Chat: implementada restauración de la conversación activa desde PostgreSQL (`ozyshield_chat_session_id` en localStorage); el historial ya estaba persistido en backend pero la UI iniciaba vacía. 21 pruebas frontend pasan.
+- Pendiente/discutido: memoria de largo plazo y workspace de investigación por incidente/nodo (no implementado aún); recomendación: nativo en Go/PostgreSQL, no LangChain.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
