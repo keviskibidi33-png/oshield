@@ -633,7 +633,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                 </div>
               )}
 
-              <FormattedMessage text={m.content} />
+              <FormattedMessage text={m.content} inheritColor={m.role === 'user'} />
 
               {m.role === 'assistant' && m.referenced_nodes?.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
