@@ -100,6 +100,10 @@ func (f *FCMNotifier) SendEvent(ctx context.Context, fcmTokens []string, eventTy
 					"type": eventType,
 					"id":   targetID,
 				},
+				"notification": map[string]string{
+					"title": "OzyShield",
+					"body":  pushBody(eventType),
+				},
 				"android": map[string]interface{}{
 					"priority": "high",
 				},
@@ -125,4 +129,19 @@ func (f *FCMNotifier) SendEvent(ctx context.Context, fcmTokens []string, eventTy
 		}
 	}
 	return lastErr
+}
+
+func pushBody(eventType string) string {
+	switch eventType {
+	case "incident":
+		return "Nuevo incidente crítico. Abre OzyShield para revisar."
+	case "resolved":
+		return "Remediación verificada correctamente."
+	case "remediation_failed":
+		return "La remediación requiere revisión manual."
+	case "vm_down":
+		return "Alerta de VM o servicio caído."
+	default:
+		return "Requiere revisión en OzyShield."
+	}
 }

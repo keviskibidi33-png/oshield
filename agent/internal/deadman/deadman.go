@@ -198,6 +198,10 @@ func (s *Switch) defaultSendFCM(ctx context.Context, eventType, node string) err
 					"type": eventType,
 					"id":   node,
 				},
+				"notification": map[string]string{
+					"title": "OzyShield",
+					"body":  "Alerta de VM o servicio caído.",
+				},
 				"android": map[string]interface{}{"priority": "high"},
 			},
 		})

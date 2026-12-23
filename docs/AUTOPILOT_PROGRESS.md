@@ -90,6 +90,28 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Pendiente de corregir/desplegar: heartbeat ahora reporta `mode` de allowlist (`dry_run`/`enforce`) en lugar de `docker`/`pve` (cambio local aún por commit/rebuild/deploy); flags de ejecución `-t` requieren redeploy de artefactos y reinstalar agente o actualizar binarios.
 - Pendiente de verificación: E2E UI navegador contra producción, APK debug/release, FCM completo, Proxmox/pve, Coolify funcional ampliado, autopilot persistente.
 
+## Segunda iteración (2026-12-23, UTC)
+- Desplegada revisión con heartbeat `mode` real (`enforce` visible en API), flags Docker `-t 30` (sin warning de deprecación) y scripts E2E.
+- Agente reinstalado desde el servidor actualizado; nodo `vm100` reporta `mode=enforce`, `agent_version=0.2.0`, heartbeat al día.
+- E2E final real repetido sobre `ozy-canary`:
+  - `docker.stop` → `completed`, salida `ozy-canary` sin warnings, contenedor `exited`.
+  - `docker.start` → `completed`, contenedor `running`.
+  - `docker.restart` → `completed`, contenedor `running`, sin warnings.
+  - Logs del servidor durante la prueba: 0 WARN/ERROR. Logs del agente: 0 WARN/ERROR después de la reinstalación.
+- UI de producción validada con Playwright/Chrome como usuario:
+  - Login real en `http://192.168.18.250:7823/login`.
+  - Dashboard y `/logs` cargados, sin errores de consola.
+  - Móvil `390x844`: `scrollWidth=390` sin overflow horizontal.
+- Android:
+  - `AndroidManifest.xml` ahora declara `POST_NOTIFICATIONS`.
+  - FCM servidor/dead-man ahora incluye bloque `notification` genérico sin contenido sensible, además de `data {type,id}`.
+  - `npm run build` + `npx cap sync android` ejecutados.
+  - Sigue bloqueado construir APK: no hay Android SDK (`ANDROID_HOME`/`local.properties` ausentes) ni keystore release.
+- FCM servidor sigue sin service account (`FCM_SERVICE_ACCOUNT_FILE`/`FCM_SERVICE_ACCOUNT_JSON`); 0 tokens FCM registrados.
+- `pve` aún sin agente/breakglass; VM100 Tailscale sigue logged out (acceso LAN `192.168.18.250:7823` funciona).
+- Incidencias ruidosas de syslog: el tailer de texto clasifica warnings de `dockerd` con campo `error=` como críticos; pendiente filtrar severidad real/ruido de healthchecks.
+- Archivos temporales locales con secretos (no en repo): credenciales prod, token Coolify, llave SSH temporal, estado dispositivo E2E. Rotar/eliminar al finalizar pruebas; quitar llave pública temporal de `authorized_keys` de VM100.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
