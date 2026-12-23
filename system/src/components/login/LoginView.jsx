@@ -22,6 +22,7 @@ export function LoginView() {
       navigate('/', { replace: true })
     } catch (e) {
       if (e?.status === 401) setError(t('login.invalidCredentials'))
+      else if (e?.status === 429) setError(t('login.tooManyAttempts'))
       else if (e?.message === 'API_BASE_URL_REQUIRED') setError(t('login.apiNotConfigured'))
       else setError(t('login.serverUnavailable'))
       setLoading(false)

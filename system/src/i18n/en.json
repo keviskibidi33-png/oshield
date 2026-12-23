@@ -65,7 +65,8 @@
     "signingIn": "Verifying...",
     "invalidCredentials": "Invalid credentials",
     "apiNotConfigured": "Set VITE_API_BASE_URL before signing in from this native app.",
-    "serverUnavailable": "Could not sign in. Check the OzyShield server connection and try again."
+    "serverUnavailable": "Could not sign in. Check the OzyShield server connection and try again.",
+    "tooManyAttempts": "Too many sign-in attempts. Wait a minute and try again."
   },
   "dashboard": {
     "title": "Dashboard",

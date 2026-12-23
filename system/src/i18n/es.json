@@ -65,7 +65,8 @@
     "signingIn": "Verificando...",
     "invalidCredentials": "Credenciales inválidas",
     "apiNotConfigured": "Configura VITE_API_BASE_URL antes de iniciar sesión en esta app nativa.",
-    "serverUnavailable": "No se pudo iniciar sesión. Verifica la conexión con OzyShield e inténtalo de nuevo."
+    "serverUnavailable": "No se pudo iniciar sesión. Verifica la conexión con OzyShield e inténtalo de nuevo.",
+    "tooManyAttempts": "Demasiados intentos de inicio de sesión. Espera un minuto e inténtalo de nuevo."
   },
   "dashboard": {
     "title": "Panel de Control",

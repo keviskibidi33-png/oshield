@@ -262,6 +262,20 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Commits desplegados: `68c5f90` (módulo + UI + chat) y `b558624` (timeout IA). Runbook nuevo: `docs/runbooks/automations.md`.
 - Pendiente siguiente fase: inventario de paquetes/imágenes + OSV.dev/Trivy para vulnerabilidades reales y plantillas de auditoría de dependencias.
 
+## UI navegable y acceso a inventario completo (2026-12-23)
+- Dashboard:
+  - KPI cards clicables: Nodos/Salud → `/nodes`, Incidentes/Resueltos → `/logs`.
+  - Flota en vivo con iconos de equipo (`dns` para PVE, `computer` para VM, `developer_board` genérico), icono `memory` con vCPU y modo.
+- Nodo:
+  - Servicios monitoreados clicables con modal de detalle; `docker` muestra proyectos/contendores agrupados y el resto muestra contenedores relacionados o estado del guest PVE.
+  - Nueva sección `Aplicaciones y contenedores`: proyectos Docker/Compose con nombre amigable (OzyShield, Supabase, Ozymem, Coolify, GlitchTip, PocketBase, Garage, etc.) y tarjetas clicables con detalle de contenedores (imagen, estado/salud, proyecto, servicio y puertos).
+  - Invitados PVE (`VM/CT`) clicables con modal de detalle (ID, tipo, estado, vCPU, RAM máxima, disco máximo) y enlace al nodo correspondiente si existe.
+  - Agente `0.6.0` agrega puertos Docker al inventario de solo lectura.
+- Login:
+  - `LoginView` ahora distingue `429` y muestra “Demasiados intentos de inicio de sesión…” en lugar de “servidor no disponible”.
+  - Auditoría revisada: no había fallos recientes contra la cuenta owner; los fallos registrados eran contra `asasd@cmr.com`. El owner válido es `ozy@gmail.com` (no `sistemas@geofal.com.pe`, que es la cuenta de Cloudflare).
+- Verificación: Playwright 1366×900 y 390×844 sin overflow ni errores de consola; KPI navega a `/nodes`; modal de servicio Docker, modal de proyecto con imagen/puertos y modal de invitado PVE renderizan; 17 proyectos/44 contenedores en `vm100`. APK debug actualizada. Commits `db92242`, `cf17b11` y el de esta corrección de login.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
