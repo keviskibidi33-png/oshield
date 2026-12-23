@@ -249,7 +249,7 @@ func (api *ServerAPI) RunAutomationNow(w http.ResponseWriter, r *http.Request) {
 		TargetType: "automation", TargetID: id,
 	})
 	go func(automationID string) {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		if err := api.Automation.RunNow(ctx, automationID); err != nil && !errors.Is(err, automation.ErrAlreadyRunning) {
 			slog.Warn("manual automation run failed", "automation_id", automationID, "error", err)

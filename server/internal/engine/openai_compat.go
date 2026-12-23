@@ -56,7 +56,7 @@ func NewOpenAICompatDiagnoser(baseURL, apiKey, model string) *OpenAICompatDiagno
 		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		apiKey:     strings.TrimSpace(apiKey),
 		model:      strings.TrimSpace(model),
-		httpClient: &http.Client{Timeout: 20 * time.Second},
+		httpClient: &http.Client{Timeout: 50 * time.Second},
 		fallback:   HeuristicDiagnoser{},
 	}
 }
@@ -310,7 +310,7 @@ func NewDefaultDiagnoser() Diagnoser {
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		apiKey:     apiKey,
 		model:      model,
-		httpClient: &http.Client{Timeout: 20 * time.Second},
+		httpClient: &http.Client{Timeout: 50 * time.Second},
 		fallback:   heur,
 	}
 }

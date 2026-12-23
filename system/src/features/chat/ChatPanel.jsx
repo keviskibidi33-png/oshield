@@ -9,7 +9,7 @@ import { ApprovalSheet } from '../approvals/ApprovalSheet'
 import { AgentActivityCard } from './AgentActivityCard'
 import { sanitizeSensitiveText, sanitizeStructured } from '../../lib/sanitize'
 
-const CHAT_TIMEOUT_MS = 30000
+const CHAT_TIMEOUT_MS = 50000
 const ACTIVE_ACTION_STATUSES = new Set(['approved', 'executing'])
 const RECENT_ACTION_WINDOW_MS = 30 * 60 * 1000
 const CHAT_SESSION_STORAGE_KEY = 'ozyshield_chat_session_id'
