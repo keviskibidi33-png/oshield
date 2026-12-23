@@ -112,6 +112,21 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Incidencias ruidosas de syslog: el tailer de texto clasifica warnings de `dockerd` con campo `error=` como críticos; pendiente filtrar severidad real/ruido de healthchecks.
 - Archivos temporales locales con secretos (no en repo): credenciales prod, token Coolify, llave SSH temporal, estado dispositivo E2E. Rotar/eliminar al finalizar pruebas; quitar llave pública temporal de `authorized_keys` de VM100.
 
+## Estado final de esta sesión (2026-12-23 ~13:28 UTC)
+- Commit desplegado en producción: `80f1407` (rama `feat/hitl-remediation` en `keviskibidi33-png/oshield`).
+- Producción operativa: `http://192.168.18.250:7823` (`/v1/health` 200, dashboard 200).
+- `vm100` real: `mode=enforce`, `agent_version=0.2.0`, heartbeat al día; `ozy-canary` running; `ozy-docker-proxy` running.
+- Tras último despliegue: sin WARN/ERROR en logs del servidor ni del agente una vez reconectado (13:28:40+).
+- E2E HITL reales verificados: `docker.start`, `docker.stop`, `docker.restart` con firma ECDSA + TOTP, verificación posterior, salida real de Docker (`-t 30`), incidentes `resolved` y auditoría.
+- E2E UI de producción verificado en escritorio y móvil (`390x844`, sin overflow, sin errores de consola).
+- Bloqueantes restantes para APK:
+  1. Instalar Android SDK/CMD tools en el equipo (no existe `ANDROID_HOME` ni `local.properties`).
+  2. Configurar `FCM_SERVICE_ACCOUNT_FILE`/`FCM_SERVICE_ACCOUNT_JSON` en servidor (falta service account; 0 tokens FCM).
+  3. Definir keystore/alias para APK release firmada; para debug solo hace falta SDK.
+  4. Tailscale de VM100 sigue logged out (para APK fuera de LAN, ejecutar `sudo tailscale up` y configurar acceso HTTPS/Tailscale Serve o URL de producción accesible).
+- Pendientes funcionales sugeridos: agente en `pve`/breakglass, evitar incidentes ruidosos de healthcheck dockerd en syslog, ampliar integración Coolify/Proxmox y autopilot persistente con reviewer/subagentes.
+- Recordatorio seguridad: rotar contraseñas de `pve`, VM100, owner y Coolify expuestas en conversación; eliminar llave temporal `ozyshield-autopilot-temp` de `authorized_keys` de VM100 al terminar; borrar archivos temporales locales con credenciales.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
