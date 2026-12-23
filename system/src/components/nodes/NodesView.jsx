@@ -67,6 +67,29 @@ function groupDockerProjects(containers) {
     .sort((a, b) => b.containers.length - a.containers.length)
 }
 
+function dockerProjectDisplayName(group, t) {
+  const project = (group?.project || '').trim()
+  if (!project) return t('nodes.standalone')
+  const haystack = (group.containers || [])
+    .flatMap((container) => [container.name, container.image, container.service])
+    .join(' ')
+    .toLowerCase()
+  const known = [
+    ['ozyshield', 'OzyShield'],
+    ['supabase', 'Supabase'],
+    ['ozymem', 'Ozymem'],
+    ['coolify', 'Coolify'],
+    ['glitchtip', 'GlitchTip'],
+    ['pocketbase', 'PocketBase'],
+    ['garage', 'Garage'],
+    ['quotes-service', 'Quotes Service'],
+  ]
+  for (const [needle, label] of known) {
+    if (haystack.includes(needle)) return label
+  }
+  return project
+}
+
 function ContainerDetailList({ containers, t }) {
   return (
     <div className="space-y-2">
@@ -114,7 +137,7 @@ function NodeDetailModal({ detail, node, nodes, t, formatBytes, onClose, navigat
   const title = detail.type === 'service'
     ? `${t('nodes.serviceDetailTitle')}: ${detail.service}`
     : detail.type === 'project'
-      ? `${t('nodes.projectDetailTitle')}: ${detail.project || t('nodes.standalone')}`
+      ? `${t('nodes.projectDetailTitle')}: ${dockerProjectDisplayName({ project: detail.project, containers: (node?.telemetry?.docker?.containers || []).filter((c) => (c.project || '').trim() === detail.project) }, t)}`
       : `${t('nodes.guestDetailTitle')}: ${detail.guest?.name || detail.guest?.id || ''}`
 
   let content = null
@@ -137,7 +160,10 @@ function NodeDetailModal({ detail, node, nodes, t, formatBytes, onClose, navigat
             {groupDockerProjects(containers).map((group) => (
               <div key={group.project || 'standalone'} className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-semibold text-on-surface">{group.project || t('nodes.standalone')}</span>
+                  <span className="font-mono text-xs font-semibold text-on-surface">
+                    {dockerProjectDisplayName(group, t)}
+                    {group.project && dockerProjectDisplayName(group, t) !== group.project && <span className="ml-1.5 text-[10px] font-normal text-on-surface-variant">{group.project}</span>}
+                  </span>
                   <span className="text-[11px] text-on-surface-variant">{t('nodes.runningOf', { running: group.running, total: group.containers.length })}</span>
                 </div>
                 <ContainerDetailList containers={group.containers} t={t} />
@@ -178,6 +204,13 @@ function NodeDetailModal({ detail, node, nodes, t, formatBytes, onClose, navigat
           <span>{t('nodes.machine')}: <span className="font-mono text-on-surface">{node.name || node.node_id}</span></span>
           <span>{projectContainers.length} {t('nodes.containers').toLowerCase()}</span>
         </div>
+        {detail.project && (() => {
+          const group = { project: detail.project, containers: projectContainers }
+          const displayName = dockerProjectDisplayName(group, t)
+          return displayName !== detail.project ? (
+            <div className="text-[11px] text-on-surface-variant">{t('nodes.project')}: <span className="font-mono">{detail.project}</span></div>
+          ) : null
+        })()}
         <ContainerDetailList containers={projectContainers} t={t} />
       </div>
     )
@@ -218,7 +251,7 @@ function NodeDetailModal({ detail, node, nodes, t, formatBytes, onClose, navigat
           </div>
         </div>
         <div className="text-xs text-on-surface-variant">
-          {t('nodes.machine')}: <span className="font-mono text-on-surface">{sanitizeSensitiveText(guest.name || t('common.unknown'))}</span>
+          {t('nodes.guestName')}: <span className="font-mono text-on-surface">{sanitizeSensitiveText(guest.name || t('common.unknown'))}</span>
         </div>
         {linkedNode && (
           <button
@@ -576,7 +609,12 @@ export function NodesView() {
                   className="rounded-xl border border-outline-variant/70 bg-surface-container-lowest/50 p-3.5 text-left space-y-2 transition-colors hover:border-primary/45 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate font-mono text-xs font-semibold text-on-surface">{group.project || t('nodes.standalone')}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-xs font-semibold text-on-surface">{dockerProjectDisplayName(group, t)}</span>
+                      {group.project && dockerProjectDisplayName(group, t) !== group.project && (
+                        <span className="block truncate font-mono text-[10px] text-on-surface-variant">{group.project}</span>
+                      )}
+                    </span>
                     <span className="material-symbols-outlined text-[17px] text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
                   </div>
                   <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">

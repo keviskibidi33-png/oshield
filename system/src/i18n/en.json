@@ -149,7 +149,8 @@
     "guestMemory": "Max RAM",
     "guestDisk": "Max disk",
     "guestStatus": "Status",
-    "openNode": "Open node"
+    "openNode": "Open node",
+    "guestName": "Name"
   },
   "logs": {
     "title": "Incidents & Triage",

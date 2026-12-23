@@ -149,7 +149,8 @@
     "guestMemory": "RAM máxima",
     "guestDisk": "Disco máximo",
     "guestStatus": "Estado",
-    "openNode": "Abrir nodo"
+    "openNode": "Abrir nodo",
+    "guestName": "Nombre"
   },
   "logs": {
     "title": "Incidentes y Triaje",
