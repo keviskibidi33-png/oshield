@@ -37,6 +37,7 @@ func (ms *MemoryStore) UpdateIncidentDiagnosis(_ context.Context, inc Incident) 
 			ms.incidents[i].Diagnosis = inc.Diagnosis
 			ms.incidents[i].Remediation = inc.Remediation
 			ms.incidents[i].Plan = inc.Plan
+			ms.incidents[i].Verification = inc.Verification
 			ms.incidents[i].ProposedAction = inc.ProposedAction
 			ms.incidents[i].ProposedParams = inc.ProposedParams
 			ms.incidents[i].ManualOnly = inc.ManualOnly

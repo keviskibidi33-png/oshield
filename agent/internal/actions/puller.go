@@ -145,6 +145,7 @@ func (p *Puller) handleAction(ctx context.Context, act PulledAction) {
 		return
 	}
 
+	preDisk := p.verifier.CaptureDiskState(env.ActionID)
 	res, execErr := p.execFn(ctx, signed)
 	if execErr != nil && res.ExitCode == 0 {
 		res.ExitCode = 1
@@ -155,6 +156,8 @@ func (p *Puller) handleAction(ctx context.Context, act PulledAction) {
 	if res.ExitCode == 0 {
 		if res.DryRun {
 			verified = true
+		} else if isDiskCleanupAction(env.ActionID) {
+			verified = p.verifier.VerifyDiskRecovery(ctx, env.ActionID, preDisk)
 		} else {
 			verified = p.verifier.VerifyHealth(ctx, env.ActionID, env.Params)
 		}

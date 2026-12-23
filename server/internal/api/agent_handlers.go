@@ -116,6 +116,7 @@ func (api *ServerAPI) ReportAgentIncident(w http.ResponseWriter, r *http.Request
 		Diagnosis:      diag.Cause,
 		Remediation:    diag.Evidence,
 		Plan:           diag.Plan,
+		Verification:   diag.Verification,
 		ProposedAction: diag.ActionID,
 		ProposedParams: diag.Params,
 		ManualOnly:     diag.ManualOnly,

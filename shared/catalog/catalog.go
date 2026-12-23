@@ -27,14 +27,14 @@ type ActionSpec struct {
 
 // NodeAllowlist mirrors /etc/ozyshield/allowlist.yaml on a node.
 type NodeAllowlist struct {
-	Version                  int      `yaml:"version" json:"version"`
-	Mode                     string   `yaml:"mode" json:"mode"`
-	NodeID                   string   `yaml:"node_id" json:"node_id"`
-	Containers               []string `yaml:"containers" json:"containers"`
-	SystemdUnits             []string `yaml:"systemd_units" json:"systemd_units"`
-	JournalVacuumSizes       []string `yaml:"journal_vacuum_sizes" json:"journal_vacuum_sizes"`
-	SelfImpactingContainers  []string `yaml:"self_impacting_containers" json:"self_impacting_containers"`
-	AllowedVMIDs             []string `yaml:"allowed_vm_ids" json:"allowed_vm_ids"`
+	Version                 int      `yaml:"version" json:"version"`
+	Mode                    string   `yaml:"mode" json:"mode"`
+	NodeID                  string   `yaml:"node_id" json:"node_id"`
+	Containers              []string `yaml:"containers" json:"containers"`
+	SystemdUnits            []string `yaml:"systemd_units" json:"systemd_units"`
+	JournalVacuumSizes      []string `yaml:"journal_vacuum_sizes" json:"journal_vacuum_sizes"`
+	SelfImpactingContainers []string `yaml:"self_impacting_containers" json:"self_impacting_containers"`
+	AllowedVMIDs            []string `yaml:"allowed_vm_ids" json:"allowed_vm_ids"`
 }
 
 var (
@@ -115,6 +115,29 @@ func AllSpecs() []ActionSpec {
 		out = append(out, s)
 	}
 	return out
+}
+
+// VerificationFor returns the deterministic post-action success check shown in approvals and plans.
+func VerificationFor(actionID string, params map[string]string) string {
+	container := strings.TrimSpace(params["container"])
+	unit := strings.TrimSpace(params["unit"])
+	vmid := strings.TrimSpace(params["vmid"])
+	switch actionID {
+	case "docker.restart", "docker.start":
+		return fmt.Sprintf("El contenedor %s debe quedar Running y healthy (si tiene healthcheck) dentro de 60s.", container)
+	case "docker.stop":
+		return fmt.Sprintf("El contenedor %s debe quedar detenido sin reinicios inesperados.", container)
+	case "docker.image_prune", "logs.docker_truncate":
+		return "El uso del disco objetivo debe disminuir o quedar por debajo del umbral crítico dentro de 60s, sin afectar contenedores."
+	case "logs.journal_vacuum":
+		return "El uso del disco debe disminuir o quedar por debajo del umbral crítico dentro de 60s y el journal debe seguir operativo."
+	case "systemd.restart":
+		return fmt.Sprintf("La unidad systemd %s debe quedar active dentro de 60s.", unit)
+	case "vm.start", "vm.reboot":
+		return fmt.Sprintf("La VM %s debe reportar estado running en Proxmox dentro de 60s.", vmid)
+	default:
+		return "Verificación manual: confirmar que el servicio o recurso afectado responde correctamente después de la corrección."
+	}
 }
 
 // RequiresTOTP reports whether an action requires TOTP verification in addition to biometric signature.

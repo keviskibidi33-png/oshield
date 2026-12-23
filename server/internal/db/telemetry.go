@@ -22,6 +22,36 @@ type TemperatureTelemetry struct {
 	Celsius float64 `json:"celsius"`
 }
 
+// PVEGuestTelemetry is a read-only Proxmox VM or LXC summary.
+type PVEGuestTelemetry struct {
+	ID             int    `json:"id"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Status         string `json:"status"`
+	CPUs           int    `json:"cpus,omitempty"`
+	MaxMemoryBytes uint64 `json:"max_memory_bytes,omitempty"`
+	MaxDiskBytes   uint64 `json:"max_disk_bytes,omitempty"`
+}
+
+// PVEStorageTelemetry is a read-only Proxmox storage summary.
+type PVEStorageTelemetry struct {
+	Name           string  `json:"name"`
+	Type           string  `json:"type"`
+	Status         string  `json:"status"`
+	TotalBytes     uint64  `json:"total_bytes,omitempty"`
+	UsedBytes      uint64  `json:"used_bytes,omitempty"`
+	AvailableBytes uint64  `json:"available_bytes,omitempty"`
+	UsedPercent    float64 `json:"used_percent,omitempty"`
+}
+
+// PVEStatusTelemetry is the bounded read-only Proxmox inventory exposed by a PVE node.
+type PVEStatusTelemetry struct {
+	Version string                `json:"version,omitempty"`
+	Node    string                `json:"node,omitempty"`
+	Guests  []PVEGuestTelemetry   `json:"guests,omitempty"`
+	Storage []PVEStorageTelemetry `json:"storage,omitempty"`
+}
+
 // NodeTelemetry is the normalized, secret-free host telemetry reported by ozyagent.
 type NodeTelemetry struct {
 	CollectedAt       time.Time              `json:"collected_at"`
@@ -40,6 +70,7 @@ type NodeTelemetry struct {
 	Temperatures      []TemperatureTelemetry `json:"temperatures,omitempty"`
 	FailedUnits       []string               `json:"failed_units,omitempty"`
 	SystemState       string                 `json:"system_state,omitempty"`
+	PVE               *PVEStatusTelemetry    `json:"pve,omitempty"`
 }
 
 // NormalizeNodeTelemetry bounds and sanitizes agent-reported telemetry before persistence or API exposure.
@@ -122,6 +153,75 @@ func NormalizeNodeTelemetry(t NodeTelemetry) NodeTelemetry {
 		}
 		seenUnits[clean] = struct{}{}
 		out.FailedUnits = append(out.FailedUnits, clean)
+	}
+
+	if t.PVE != nil {
+		pve := &PVEStatusTelemetry{
+			Version: sanitizeTelemetryText(t.PVE.Version, 32),
+			Node:    sanitizeTelemetryText(t.PVE.Node, 64),
+		}
+		for _, g := range t.PVE.Guests {
+			if len(pve.Guests) >= 64 {
+				break
+			}
+			if g.ID <= 0 || g.ID > 999999 {
+				continue
+			}
+			kind := strings.ToLower(strings.TrimSpace(g.Type))
+			if kind != "qemu" && kind != "lxc" {
+				kind = "unknown"
+			}
+			status := strings.ToLower(strings.TrimSpace(g.Status))
+			switch status {
+			case "running", "stopped", "paused", "suspended":
+			default:
+				status = "unknown"
+			}
+			pve.Guests = append(pve.Guests, PVEGuestTelemetry{
+				ID:             g.ID,
+				Name:           sanitizeTelemetryText(g.Name, 64),
+				Type:           kind,
+				Status:         status,
+				CPUs:           int(clampInt64(int64(g.CPUs), 0, 1024)),
+				MaxMemoryBytes: g.MaxMemoryBytes,
+				MaxDiskBytes:   g.MaxDiskBytes,
+			})
+		}
+		for _, st := range t.PVE.Storage {
+			if len(pve.Storage) >= 32 {
+				break
+			}
+			name := sanitizeTelemetryText(st.Name, 64)
+			if name == "" {
+				continue
+			}
+			status := strings.ToLower(strings.TrimSpace(st.Status))
+			switch status {
+			case "active", "inactive", "disabled":
+			default:
+				status = "unknown"
+			}
+			used := st.UsedBytes
+			if st.TotalBytes > 0 && used > st.TotalBytes {
+				used = st.TotalBytes
+			}
+			pct := 0.0
+			if st.TotalBytes > 0 {
+				pct = roundTelemetry(float64(used) / float64(st.TotalBytes) * 100)
+			}
+			pve.Storage = append(pve.Storage, PVEStorageTelemetry{
+				Name:           name,
+				Type:           sanitizeTelemetryText(st.Type, 32),
+				Status:         status,
+				TotalBytes:     st.TotalBytes,
+				UsedBytes:      used,
+				AvailableBytes: st.AvailableBytes,
+				UsedPercent:    pct,
+			})
+		}
+		if pve.Version != "" || pve.Node != "" || len(pve.Guests) > 0 || len(pve.Storage) > 0 {
+			out.PVE = pve
+		}
 	}
 	return out
 }

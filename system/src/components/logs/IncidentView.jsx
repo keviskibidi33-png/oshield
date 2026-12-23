@@ -363,9 +363,19 @@ export function IncidentView({ onOpenChat }) {
             {t('incident.aiSummaryLabel')}
           </div>
           <p className="text-sm md:text-[15px] text-on-surface leading-relaxed font-medium">
-            {incident.diagnosis || '—'}
+            {incident.diagnosis || '-'}
           </p>
         </div>
+
+        {incident.verification && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-success/35 bg-success-container/20 px-4 py-3">
+            <span className="material-symbols-outlined text-success text-[18px] mt-0.5">fact_check</span>
+            <div className="space-y-0.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-success">{t('incident.verificationTitle')}</div>
+              <p className="text-xs md:text-sm text-on-surface leading-relaxed">{sanitizeSensitiveText(incident.verification)}</p>
+            </div>
+          </div>
+        )}
 
         {hasPlan ? (
           <details ref={planRef} className="incident-disclosure scroll-mt-24 border-y border-outline-variant/80">

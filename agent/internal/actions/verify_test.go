@@ -34,3 +34,25 @@ func TestVerifierChecksDockerStopState(t *testing.T) {
 		t.Fatal("docker.stop must verify once container is stopped")
 	}
 }
+
+func TestVerifierChecksDiskRecoveryAfterCleanup(t *testing.T) {
+	freeBytes := uint64(100) // 90% used
+	v := NewVerifier("")
+	v.diskUsageFn = func(string) (uint64, uint64, error) {
+		return 1000, freeBytes, nil
+	}
+	v.pollInterval = 10 * time.Millisecond
+	v.maxWindow = 25 * time.Millisecond
+
+	pre := v.CaptureDiskState("docker.image_prune")
+	if len(pre) == 0 {
+		t.Fatal("expected pre-action disk samples")
+	}
+	if v.VerifyDiskRecovery(context.Background(), "docker.image_prune", pre) {
+		t.Fatal("cleanup must not verify when disk usage did not improve or drop below 90%")
+	}
+	freeBytes = 300 // 70% used after prune
+	if !v.VerifyDiskRecovery(context.Background(), "docker.image_prune", pre) {
+		t.Fatal("cleanup must verify once disk usage drops below critical threshold")
+	}
+}

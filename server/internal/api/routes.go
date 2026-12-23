@@ -82,6 +82,8 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("GET /v1/ai/settings", chain(api.GetAISettings, cors, requireOwner))
 	mux.HandleFunc("PUT /v1/ai/settings", chain(api.UpdateAISettings, cors, maxBody, requireOwner))
 	mux.HandleFunc("POST /v1/ai/test", chain(api.TestAISettings, cors, maxBody, requireOwner))
+	mux.HandleFunc("GET /v1/runbooks", chain(api.ListRunbooks, cors, requireAnyUser))
+	mux.HandleFunc("GET /v1/runbooks/{slug}", chain(api.GetRunbook, cors, requireAnyUser))
 
 	// 7. Proactive AI Chat (authenticated users; materializing proposals is owner-only)
 	mux.HandleFunc("GET /v1/chat/sessions", chain(api.ListChatSessions, cors, requireAnyUser))
@@ -134,6 +136,19 @@ func (api *ServerAPI) corsMiddleware() func(http.HandlerFunc) http.HandlerFunc {
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			}
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+			if strings.HasPrefix(r.URL.Path, "/v1/") {
+				w.Header().Set("Cache-Control", "no-store")
+			} else {
+				w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+			}
+			if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+				w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)

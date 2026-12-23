@@ -1,0 +1,7 @@
+# OzyShield origin ingress (only the OzyShield hostname is published).
+# Use with a locally-managed named tunnel, or keep the ingress in Cloudflare Zero Trust
+# when using a remotely-managed token-based tunnel.
+ingress:
+  - hostname: shield.geofal.com.pe
+    service: http://127.0.0.1:7823
+  - service: http_status:404

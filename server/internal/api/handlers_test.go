@@ -63,6 +63,9 @@ func TestPublicHealthAndProtectedRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on /v1/health, got %d", rec.Code)
 	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("X-Frame-Options") != "DENY" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("missing security headers: %+v", rec.Header())
+	}
 
 	// Protected routes require auth
 	for _, tc := range []struct{ method, path string }{

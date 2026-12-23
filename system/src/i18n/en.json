@@ -121,7 +121,13 @@
     "noFailedUnits": "No failed units",
     "collectedAt": "Last reading",
     "readOnlyNote": "Read-only; the agent does not modify the system to collect these metrics.",
-    "moreSensors": "more sensors"
+    "moreSensors": "more sensors",
+    "pveTitle": "Proxmox VE inventory",
+    "pveReadOnly": "Read-only",
+    "pveGuests": "VMs / Containers",
+    "pveStorage": "PVE storage",
+    "noPVEGuests": "No guests reported",
+    "noPVEStorage": "No storage reported"
   },
   "logs": {
     "title": "Incidents & Triage",
@@ -177,7 +183,8 @@
     "aiSummaryLabel": "AI insight",
     "planStepsCount": "{{count}} steps",
     "approvalQueued": "Approval signed. Showing agent execution in the assistant.",
-    "copyLog": "Copy log"
+    "copyLog": "Copy log",
+    "verificationTitle": "Expected success check"
   },
   "approval": {
     "manualOnly": "No automated catalog action applies. Follow the manual review steps.",

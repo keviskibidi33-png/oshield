@@ -1,0 +1,9 @@
+services:
+  ozyshield-cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: ozyshield-cloudflared
+    restart: unless-stopped
+    network_mode: host
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in an env file outside the repo}

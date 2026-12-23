@@ -327,6 +327,7 @@ func (s *Service) RecordActionResult(ctx context.Context, nodeID, actionID strin
 				inc.Diagnosis = diag.Cause
 				inc.Remediation = diag.Evidence
 				inc.Plan = diag.Plan
+				inc.Verification = diag.Verification
 				inc.ProposedAction = diag.ActionID
 				inc.ProposedParams = diag.Params
 				inc.ManualOnly = diag.ManualOnly

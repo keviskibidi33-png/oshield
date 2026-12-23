@@ -65,6 +65,9 @@ func main() {
 	// 2. Heartbeat every 30s (with read-only host telemetry) & action long-poll puller
 	hb := heartbeat.NewSender(cfg.ServerURL, cfg.ClientToken, cfg.NodeID, cfg.AgentVersion, cfg.Mode, cfg.AllowlistPath)
 	telCollector := telemetry.NewCollector(cfg.DiskPaths)
+	if cfg.Mode == "pve" {
+		telCollector.EnablePVE(cfg.PVETokenFile, cfg.PVEAPIURL, cfg.PVECAFile)
+	}
 	hb.SetTelemetryProvider(func() json.RawMessage {
 		raw, err := json.Marshal(telCollector.Collect())
 		if err != nil {

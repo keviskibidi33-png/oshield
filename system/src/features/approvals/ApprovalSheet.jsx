@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { api } from '../../lib/api'
 import { buildSignedApproval } from '../../lib/deviceKey'
 import { useI18n } from '../../contexts/I18nContext'
-import { sanitizeStructured } from '../../lib/sanitize'
+import { sanitizeSensitiveText, sanitizeStructured } from '../../lib/sanitize'
 
 const HIGH_RISK_ACTIONS = new Set(['systemd.restart', 'vm.start', 'vm.reboot'])
 const CLOSED_STATUSES = new Set(['resolved', 'annulled', 'rejected', 'cancelled'])
@@ -122,6 +122,16 @@ export function ApprovalSheet({ incident, onCompleted }) {
           {sanitizeStructured(incident.proposed_params || {})}
         </pre>
       </div>
+
+      {incident.verification && (
+        <div className="rounded-xl border border-success/35 bg-success-container/20 px-3.5 py-3 space-y-1">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[.14em] text-success">
+            <span className="material-symbols-outlined text-[16px]">fact_check</span>
+            {t('incident.verificationTitle')}
+          </div>
+          <p className="text-xs text-on-surface leading-relaxed">{sanitizeSensitiveText(incident.verification)}</p>
+        </div>
+      )}
 
       {requiresTotp && (
         <div>

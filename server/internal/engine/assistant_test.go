@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ozyshield/ozyshield-server/internal/db"
+	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
 func TestSnapshotAndProposalClamping(t *testing.T) {
@@ -255,5 +256,33 @@ func TestIsIncidentQuery(t *testing.T) {
 	}
 	if IsIncidentQuery("¿Qué temperatura tiene el servidor?") || IsIncidentQuery("¿Cuánta memoria RAM está usando?") {
 		t.Fatal("telemetry-only questions must not match incident intent")
+	}
+}
+
+func TestEnsureRemediationPlanAddsValidatedProposal(t *testing.T) {
+	store := db.NewMemoryStore()
+	_ = store.RegisterNode(db.Node{NodeID: "vm100", Name: "ubuntu-geofal", Mode: "enforce", LastSeen: time.Now()})
+	action := "docker.image_prune"
+	_, _ = store.AddIncident(db.Incident{
+		ID: "inc_disk", NodeID: "vm100", Kind: "disk_critical", Resource: "/var/lib/docker",
+		Service: "docker", LogLine: "disk usage reached 96%", Status: "critical",
+		ProposedAction: &action, ProposedParams: map[string]string{}, Timestamp: time.Now().UTC(),
+		Verification: catalog.VerificationFor(action, map[string]string{}),
+	})
+	snap := BuildInfrastructureSnapshot(context.Background(), store, "")
+
+	if !IsRemediationCommand("Corrige ese problema por favor") || !IsRemediationCommand("fix this now") {
+		t.Fatal("expected remediation command detection")
+	}
+	if IsRemediationCommand("¿Qué temperatura tiene el servidor?") {
+		t.Fatal("simple telemetry query must not be a remediation command")
+	}
+
+	reply := EnsureRemediationPlan(ChatReply{Reply: "Voy a revisar.", HealthStatus: "critical", PreventiveTips: []string{}}, snap, "es")
+	if len(reply.ProposedActions) != 1 || reply.ProposedActions[0].ActionID != "docker.image_prune" {
+		t.Fatalf("expected validated remediation proposal, got %+v", reply.ProposedActions)
+	}
+	if len(reply.IncidentFeedback) != 1 || reply.IncidentFeedback[0].Verification == "" {
+		t.Fatalf("expected incident feedback with verification check, got %+v", reply.IncidentFeedback)
 	}
 }

@@ -24,6 +24,7 @@ type Store struct {
 // It matches the public Incident JSON contract (plan/proposed_action/proposed_params/manual_only).
 type incidentDiagnosisMeta struct {
 	Plan           []string          `json:"plan,omitempty"`
+	Verification   string            `json:"verification,omitempty"`
 	ProposedAction *string           `json:"proposed_action"`
 	ProposedParams map[string]string `json:"proposed_params"`
 	ManualOnly     bool              `json:"manual_only"`
@@ -32,6 +33,7 @@ type incidentDiagnosisMeta struct {
 func encodeIncidentDiagnosisMeta(inc db.Incident) []byte {
 	raw, err := json.Marshal(incidentDiagnosisMeta{
 		Plan:           inc.Plan,
+		Verification:   inc.Verification,
 		ProposedAction: inc.ProposedAction,
 		ProposedParams: inc.ProposedParams,
 		ManualOnly:     inc.ManualOnly,
@@ -49,6 +51,7 @@ func applyIncidentDiagnosisMeta(inc *db.Incident, raw []byte) {
 	// Accept legacy keys written by older builds as a read-only fallback.
 	var meta struct {
 		Plan           []string          `json:"plan"`
+		Verification   string            `json:"verification"`
 		ProposedAction *string           `json:"proposed_action"`
 		ProposedParams map[string]string `json:"proposed_params"`
 		ActionID       *string           `json:"action_id"`
@@ -65,6 +68,7 @@ func applyIncidentDiagnosisMeta(inc *db.Incident, raw []byte) {
 		meta.ProposedParams = meta.Params
 	}
 	inc.Plan = meta.Plan
+	inc.Verification = meta.Verification
 	inc.ProposedAction = meta.ProposedAction
 	inc.ProposedParams = meta.ProposedParams
 	inc.ManualOnly = meta.ManualOnly

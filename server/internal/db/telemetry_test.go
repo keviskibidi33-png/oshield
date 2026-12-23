@@ -55,6 +55,32 @@ func TestNormalizeNodeTelemetryBoundsAndSanitizes(t *testing.T) {
 	}
 }
 
+func TestNormalizeNodeTelemetryPVEBounds(t *testing.T) {
+	tel := NodeTelemetry{
+		CollectedAt: time.Now().UTC(),
+		PVE: &PVEStatusTelemetry{
+			Version: "9.3.1\x00",
+			Node:    "pve",
+			Guests: []PVEGuestTelemetry{
+				{ID: 0, Name: "invalid"},
+				{ID: 100, Name: "ubuntu-geofal", Type: "qemu", Status: "running", CPUs: 9999},
+				{ID: 101, Name: "pbs", Type: "lxc", Status: "weird"},
+			},
+			Storage: []PVEStorageTelemetry{
+				{Name: "local", Type: "dir", Status: "active", TotalBytes: 1000, UsedBytes: 2000},
+				{Name: "", Type: "dir", Status: "active"},
+			},
+		},
+	}
+	got := NormalizeNodeTelemetry(tel)
+	if got.PVE == nil || got.PVE.Version != "9.3.1" || len(got.PVE.Guests) != 2 || got.PVE.Guests[0].CPUs != 1024 || got.PVE.Guests[1].Status != "unknown" {
+		t.Fatalf("unexpected normalized PVE inventory: %+v", got.PVE)
+	}
+	if len(got.PVE.Storage) != 1 || got.PVE.Storage[0].UsedBytes != 1000 || got.PVE.Storage[0].UsedPercent != 100 {
+		t.Fatalf("unexpected normalized PVE storage: %+v", got.PVE.Storage)
+	}
+}
+
 func TestMemoryStoreTelemetrySurvivesDiscoveryAndLists(t *testing.T) {
 	store := NewMemoryStore()
 	now := time.Now().UTC()

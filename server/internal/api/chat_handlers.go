@@ -154,16 +154,20 @@ func (api *ServerAPI) PostChatMessage(w http.ResponseWriter, r *http.Request) {
 
 	snap := engine.BuildInfrastructureSnapshot(r.Context(), api.Store, p.NodeID)
 	reply, err := api.Assistant.Chat(r.Context(), engine.ChatRequest{
-		Message:   p.Message,
-		Lang:      p.Lang,
-		Model:     p.Model,
-		SessionID: sessionID,
-		History:   history,
-		Snapshot:  snap,
+		Message:       p.Message,
+		Lang:          p.Lang,
+		Model:         p.Model,
+		SessionID:     sessionID,
+		ReferenceDocs: api.chatReferences(p.Message + " " + snapshotReferenceTerms(snap)),
+		History:       history,
+		Snapshot:      snap,
 	})
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, "assistant unavailable")
 		return
+	}
+	if engine.IsRemediationCommand(p.Message) {
+		reply = engine.EnsureRemediationPlan(reply, snap, p.Lang)
 	}
 
 	asstTok, _ := auth.RandomToken(8)
@@ -294,6 +298,7 @@ func (api *ServerAPI) PostChatHealthBrief(w http.ResponseWriter, r *http.Request
 		Model:               p.Model,
 		SessionID:           sessionID,
 		IncludeIncidentPlan: true,
+		ReferenceDocs:       api.chatReferences(prompt + " " + snapshotReferenceTerms(snap)),
 		History:             history,
 		Snapshot:            snap,
 	})
@@ -377,6 +382,7 @@ func toDBChatFeedback(items []engine.IncidentFeedback) []db.ChatIncidentFeedback
 			Diagnosis:      item.Diagnosis,
 			Evidence:       item.Evidence,
 			Plan:           item.Plan,
+			Verification:   item.Verification,
 			ProposedAction: item.ProposedAction,
 			Risk:           item.Risk,
 			Params:         item.Params,
@@ -412,6 +418,20 @@ func (api *ServerAPI) buildChatProposals(ctx context.Context, messageID string, 
 		})
 	}
 	return proposals, nil
+}
+
+func snapshotReferenceTerms(snap engine.InfrastructureSnapshot) string {
+	var parts []string
+	for _, inc := range snap.ActiveIncidents {
+		parts = append(parts, inc.Kind, inc.Service, inc.Resource)
+	}
+	for _, node := range snap.Nodes {
+		parts = append(parts, node.OS, node.Mode)
+		for svc := range node.Services {
+			parts = append(parts, svc)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func materializedPlan(prop db.ChatProposal) []string {
@@ -486,6 +506,7 @@ func (api *ServerAPI) MaterializeChatProposal(w http.ResponseWriter, r *http.Req
 		Diagnosis:      prop.Rationale,
 		Remediation:    []string{prop.Rationale},
 		Plan:           materializedPlan(prop),
+		Verification:   catalog.VerificationFor(prop.ActionID, prop.Params),
 		ProposedAction: &actID,
 		ProposedParams: prop.Params,
 		ManualOnly:     false,

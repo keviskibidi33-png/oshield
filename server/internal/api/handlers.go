@@ -14,6 +14,7 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/config"
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-server/internal/engine"
+	"github.com/ozyshield/ozyshield-server/internal/knowledge"
 	"github.com/ozyshield/ozyshield-server/internal/notify"
 	"github.com/ozyshield/ozyshield-server/internal/remediation"
 	"github.com/ozyshield/ozyshield-shared/catalog"
@@ -27,6 +28,7 @@ type ServerAPI struct {
 	Assistant   engine.Assistant
 	Notifier    notify.Notifier
 	Remediation *remediation.Service
+	Knowledge   *knowledge.Store
 	Tokens      *auth.TokenManager
 	teams       *TeamStore
 	Cfg         *config.Config
@@ -60,6 +62,7 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 		Assistant:   engine.NewAssistant(diag),
 		Notifier:    notif,
 		Remediation: remediation.NewService(store, diag, notif),
+		Knowledge:   loadRunbooks(cfg.RunbookDir),
 		Tokens:      auth.NewTokenManager(cfg.JWTSecret),
 		teams:       NewTeamStore(),
 		Cfg:         cfg,
@@ -67,6 +70,28 @@ func NewServerAPI(store db.Store, cache *engine.DiagnosticsCache, cfg *config.Co
 	}
 	api.ensureOwnerUser()
 	return api
+}
+
+func loadRunbooks(primary string) *knowledge.Store {
+	candidates := []string{
+		primary,
+		"docs/runbooks",
+		"../docs/runbooks",
+		"../../docs/runbooks",
+		"../../../docs/runbooks",
+		"../../../../docs/runbooks",
+	}
+	for _, dir := range candidates {
+		if dir == "" {
+			continue
+		}
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			if store := knowledge.Load(dir); len(store.List()) > 0 {
+				return store
+			}
+		}
+	}
+	return knowledge.Load("")
 }
 
 func (api *ServerAPI) ensureOwnerUser() {
@@ -357,6 +382,7 @@ func (api *ServerAPI) SimulateCrash(w http.ResponseWriter, r *http.Request) {
 		Diagnosis:      diag.Cause,
 		Remediation:    diag.Evidence,
 		Plan:           diag.Plan,
+		Verification:   diag.Verification,
 		ProposedAction: diag.ActionID,
 		ProposedParams: diag.Params,
 		ManualOnly:     diag.ManualOnly,

@@ -29,6 +29,36 @@ type TemperatureReading struct {
 	Celsius float64 `json:"celsius"`
 }
 
+// PVEGuest is a read-only Proxmox VM or LXC summary.
+type PVEGuest struct {
+	ID             int    `json:"id"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Status         string `json:"status"`
+	CPUs           int    `json:"cpus,omitempty"`
+	MaxMemoryBytes uint64 `json:"max_memory_bytes,omitempty"`
+	MaxDiskBytes   uint64 `json:"max_disk_bytes,omitempty"`
+}
+
+// PVEStorage is a read-only Proxmox storage summary.
+type PVEStorage struct {
+	Name           string  `json:"name"`
+	Type           string  `json:"type"`
+	Status         string  `json:"status"`
+	TotalBytes     uint64  `json:"total_bytes,omitempty"`
+	UsedBytes      uint64  `json:"used_bytes,omitempty"`
+	AvailableBytes uint64  `json:"available_bytes,omitempty"`
+	UsedPercent    float64 `json:"used_percent,omitempty"`
+}
+
+// PVEStatus holds bounded read-only Proxmox inventory collected via an audit API token.
+type PVEStatus struct {
+	Version string       `json:"version,omitempty"`
+	Node    string       `json:"node,omitempty"`
+	Guests  []PVEGuest   `json:"guests,omitempty"`
+	Storage []PVEStorage `json:"storage,omitempty"`
+}
+
 // Snapshot is the bounded read-only host telemetry attached to agent heartbeats.
 type Snapshot struct {
 	CollectedAt       time.Time            `json:"collected_at"`
@@ -47,6 +77,7 @@ type Snapshot struct {
 	Temperatures      []TemperatureReading `json:"temperatures,omitempty"`
 	FailedUnits       []string             `json:"failed_units,omitempty"`
 	SystemState       string               `json:"system_state,omitempty"`
+	PVE               *PVEStatus           `json:"pve,omitempty"`
 }
 
 // CommandRunner abstracts read-only systemctl calls for tests.
@@ -59,15 +90,18 @@ type diskSample struct {
 
 // Collector reads procfs, sysfs, statfs and systemctl state without mutating the host.
 type Collector struct {
-	mu          sync.Mutex
-	procRoot    string
-	sysRoot     string
-	diskPaths   []string
-	runner      CommandRunner
-	statFS      func(path string) (diskSample, error)
-	prevTotal   uint64
-	prevIdle    uint64
-	hasPrevStat bool
+	mu           sync.Mutex
+	procRoot     string
+	sysRoot      string
+	diskPaths    []string
+	runner       CommandRunner
+	statFS       func(path string) (diskSample, error)
+	pveTokenFile string
+	pveAPIURL    string
+	pveCAFile    string
+	prevTotal    uint64
+	prevIdle     uint64
+	hasPrevStat  bool
 }
 
 // NewCollector creates a read-only telemetry collector for the provided disk paths.
@@ -84,6 +118,13 @@ func NewCollector(diskPaths []string) *Collector {
 		},
 		statFS: osStatFS,
 	}
+}
+
+// EnablePVE attaches a read-only Proxmox audit collector using a token file.
+func (c *Collector) EnablePVE(tokenFile, apiURL, caFile string) {
+	c.pveTokenFile = strings.TrimSpace(tokenFile)
+	c.pveAPIURL = strings.TrimRight(strings.TrimSpace(apiURL), "/")
+	c.pveCAFile = strings.TrimSpace(caFile)
 }
 
 // Collect returns a fresh snapshot of host telemetry. Failures are omitted field-by-field.
@@ -126,6 +167,11 @@ func (c *Collector) Collect() Snapshot {
 	s.Temperatures = readTemperatures(c.sysRoot)
 	if runtime.GOOS == "linux" {
 		s.SystemState, s.FailedUnits = c.systemdStatus()
+	}
+	if c.pveTokenFile != "" {
+		if pve := collectPVEStatus(context.Background(), c.pveTokenFile, c.pveAPIURL, c.pveCAFile); pve != nil {
+			s.PVE = pve
+		}
 	}
 	return s
 }

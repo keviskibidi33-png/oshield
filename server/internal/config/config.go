@@ -22,6 +22,7 @@ type Config struct {
 	CORSOrigins       []string
 	WebDir            string
 	ArtifactDir       string
+	RunbookDir        string
 }
 
 // Load reads .env (if present) and populates Config from environment variables.
@@ -62,6 +63,7 @@ func Load() *Config {
 		CORSOrigins:       corsOrigins,
 		WebDir:            getEnv("OZY_WEB_DIR", ""),
 		ArtifactDir:       getEnv("OZY_ARTIFACT_DIR", ""),
+		RunbookDir:        getEnv("OZY_RUNBOOK_DIR", "/app/runbooks"),
 	}
 }
 

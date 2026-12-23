@@ -36,6 +36,7 @@ type Incident struct {
 	Diagnosis      string            `json:"diagnosis"`
 	Remediation    []string          `json:"remediation"`
 	Plan           []string          `json:"plan,omitempty"`
+	Verification   string            `json:"verification,omitempty"`
 	ProposedAction *string           `json:"proposed_action,omitempty"`
 	ProposedParams map[string]string `json:"proposed_params,omitempty"`
 	ManualOnly     bool              `json:"manual_only"`
@@ -274,6 +275,7 @@ type ChatIncidentFeedback struct {
 	Diagnosis      string            `json:"diagnosis"`
 	Evidence       []string          `json:"evidence"`
 	Plan           []string          `json:"plan"`
+	Verification   string            `json:"verification,omitempty"`
 	ProposedAction string            `json:"proposed_action,omitempty"`
 	Risk           string            `json:"risk,omitempty"`
 	Params         map[string]string `json:"params,omitempty"`

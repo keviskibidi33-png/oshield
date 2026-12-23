@@ -52,6 +52,7 @@ WORKDIR /app
 COPY --from=server-builder /out/ozyserver /app/ozyserver
 COPY --from=server-builder /out/artifacts /app/artifacts
 COPY --from=web-builder /web/dist /app/web
+COPY docs/runbooks /app/runbooks
 COPY install.sh /app/install.sh
 COPY install.sh /app/artifacts/install.sh
 COPY deploy/vm100/allowlist.yaml /app/artifacts/allowlist-docker.yaml

@@ -14,8 +14,14 @@ type Verifier struct {
 	dockerProxyURL string
 	httpClient     *http.Client
 	cmdRunner      func(ctx context.Context, name string, args ...string) ([]byte, error)
+	diskUsageFn    func(path string) (total, free uint64, err error)
 	pollInterval   time.Duration
 	maxWindow      time.Duration
+}
+
+type diskSample struct {
+	total uint64
+	free  uint64
 }
 
 // NewVerifier creates a health Verifier with default 60s window and 5s polling interval.
@@ -26,9 +32,92 @@ func NewVerifier(dockerProxyURL string) *Verifier {
 		cmdRunner: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			return exec.CommandContext(ctx, name, args...).CombinedOutput()
 		},
+		diskUsageFn:  statDiskUsage,
 		pollInterval: 5 * time.Second,
 		maxWindow:    60 * time.Second,
 	}
+}
+
+func isDiskCleanupAction(actionID string) bool {
+	switch actionID {
+	case "docker.image_prune", "logs.journal_vacuum", "logs.docker_truncate":
+		return true
+	default:
+		return false
+	}
+}
+
+func cleanupTargetPaths(actionID string) []string {
+	switch actionID {
+	case "docker.image_prune", "logs.docker_truncate":
+		return []string{"/var/lib/docker", "/"}
+	case "logs.journal_vacuum":
+		return []string{"/var/log/journal", "/"}
+	default:
+		return []string{"/"}
+	}
+}
+
+// CaptureDiskState records filesystem usage before a cleanup action so success can be verified.
+func (v *Verifier) CaptureDiskState(actionID string) map[string]diskSample {
+	if !isDiskCleanupAction(actionID) {
+		return nil
+	}
+	out := make(map[string]diskSample)
+	for _, path := range cleanupTargetPaths(actionID) {
+		total, free, err := v.diskUsageFn(path)
+		if err != nil || total == 0 {
+			continue
+		}
+		if _, dup := out[path]; dup {
+			continue
+		}
+		out[path] = diskSample{total: total, free: free}
+	}
+	return out
+}
+
+// VerifyDiskRecovery polls until a filesystem actually frees space or drops below critical usage.
+func (v *Verifier) VerifyDiskRecovery(ctx context.Context, actionID string, pre map[string]diskSample) bool {
+	if len(pre) == 0 {
+		return false
+	}
+	deadline := time.Now().Add(v.maxWindow)
+	for {
+		if v.checkDiskOnce(actionID, pre) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(v.pollInterval):
+		}
+	}
+}
+
+func (v *Verifier) checkDiskOnce(actionID string, pre map[string]diskSample) bool {
+	for path, before := range pre {
+		total, free, err := v.diskUsageFn(path)
+		if err != nil || total == 0 || before.total == 0 {
+			continue
+		}
+		beforeUsed := uint64(0)
+		if before.total > before.free {
+			beforeUsed = before.total - before.free
+		}
+		afterUsed := uint64(0)
+		if total > free {
+			afterUsed = total - free
+		}
+		afterPct := float64(afterUsed) / float64(total) * 100
+		if afterPct < 90 || (afterUsed < beforeUsed && beforeUsed > 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // VerifyHealth polls target health after an action executes until healthy or maxWindow expires.

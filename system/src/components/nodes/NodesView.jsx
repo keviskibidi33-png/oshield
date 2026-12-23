@@ -247,6 +247,66 @@ export function NodesView() {
                 </div>
               </div>
 
+              {telemetry.pve && (
+                <div className="p-3.5 rounded-xl border border-outline-variant/70 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">
+                      {t('nodes.pveTitle')} {telemetry.pve.version ? `· ${telemetry.pve.version}` : ''} {telemetry.pve.node ? `· ${telemetry.pve.node}` : ''}
+                    </div>
+                    <Badge variant="ok">{t('nodes.pveReadOnly')}</Badge>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div>
+                      <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.pveGuests')}</div>
+                      {telemetry.pve.guests?.length > 0 ? (
+                        <div className="mt-2 space-y-1.5">
+                          {telemetry.pve.guests.map((guest) => (
+                            <div key={`${guest.type}-${guest.id}`} className="flex items-center justify-between gap-2 text-xs border-b border-outline-variant/45 pb-1.5">
+                              <span className="min-w-0 truncate text-on-surface">
+                                <span className="font-mono font-semibold">{guest.id}</span> · {guest.name || t('common.unknown')} <span className="text-[10px] uppercase text-on-surface-variant">{guest.type}</span>
+                              </span>
+                              <Badge variant={guest.status === 'running' ? 'ok' : guest.status === 'paused' || guest.status === 'suspended' ? 'warning' : 'offline'}>
+                                {guest.status}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-on-surface-variant">{t('nodes.noPVEGuests')}</p>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-[11px] uppercase tracking-wider text-on-surface-variant">{t('nodes.pveStorage')}</div>
+                      {telemetry.pve.storage?.length > 0 ? (
+                        <div className="mt-2 space-y-2">
+                          {telemetry.pve.storage.map((store) => (
+                            <div key={store.name} className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-mono text-on-surface truncate">{store.name} <span className="text-[10px] uppercase text-on-surface-variant">{store.type}</span></span>
+                                <span className="font-semibold text-on-surface whitespace-nowrap">
+                                  {Number(store.used_percent || 0).toFixed(1)}% · {formatBytes(store.used_bytes)} / {formatBytes(store.total_bytes)}
+                                </span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-surface-container-high overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${store.used_percent >= 90 ? 'bg-error' : store.used_percent >= 80 ? 'bg-tertiary' : 'bg-primary'}`}
+                                  style={{ width: `${Math.min(100, Math.max(0, Number(store.used_percent) || 0))}%` }}
+                                />
+                              </div>
+                              {store.status !== 'active' && (
+                                <div className="text-[10px] text-tertiary">{store.status}</div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-on-surface-variant">{t('nodes.noPVEStorage')}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <p className="text-[11px] text-on-surface-variant">{t('nodes.readOnlyNote')}</p>
             </div>
           )}

@@ -23,6 +23,7 @@ type SnapIncidentSummary struct {
 	Diagnosis      string            `json:"diagnosis,omitempty"`
 	Remediation    []string          `json:"remediation,omitempty"`
 	Plan           []string          `json:"plan,omitempty"`
+	Verification   string            `json:"verification,omitempty"`
 	ProposedAction *string           `json:"proposed_action,omitempty"`
 	ProposedParams map[string]string `json:"proposed_params,omitempty"`
 	Risk           string            `json:"risk,omitempty"`
@@ -130,6 +131,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 			Diagnosis:      sanitizeSnapText(inc.Diagnosis, 500),
 			Remediation:    sanitizeSnapList(inc.Remediation, 8, 240),
 			Plan:           sanitizeSnapList(inc.Plan, 10, 400),
+			Verification:   sanitizeSnapText(inc.Verification, 400),
 			ProposedAction: inc.ProposedAction,
 			ProposedParams: sanitizedParams,
 			Risk:           risk,

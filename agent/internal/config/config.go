@@ -18,12 +18,15 @@ type Config struct {
 	DockerIgnore   []string
 	DiskPaths      []string
 	AgentVersion   string
+	PVETokenFile   string
+	PVEAPIURL      string
+	PVECAFile      string
 }
 
 // LoadConfig merges configuration from environment variables and command line flags.
 func LoadConfig() *Config {
 	cfg := &Config{
-		AgentVersion: "0.3.0",
+		AgentVersion: "0.4.0",
 	}
 
 	tokenFlag := flag.String("token", "", "OzyShield Client Token")
@@ -78,6 +81,10 @@ func LoadConfig() *Config {
 			cfg.DiskPaths = append(cfg.DiskPaths, trimmed)
 		}
 	}
+
+	cfg.PVETokenFile = getEnvOr("OZY_PVE_TOKEN_FILE", "/etc/ozyshield/pve-audit.token")
+	cfg.PVEAPIURL = getEnvOr("OZY_PVE_API_URL", "https://127.0.0.1:8006")
+	cfg.PVECAFile = getEnvOr("OZY_PVE_CA_FILE", "/etc/ozyshield/pve-root-ca.pem")
 
 	return cfg
 }

@@ -20,13 +20,14 @@ type IncidentContext struct {
 
 // Diagnosis is the structured output produced by a Diagnoser.
 type Diagnosis struct {
-	Cause      string            `json:"cause"`
-	Evidence   []string          `json:"evidence"`
-	Plan       []string          `json:"plan"`
-	Confidence float64           `json:"confidence"`
-	ActionID   *string           `json:"action_id"`
-	Params     map[string]string `json:"params"`
-	ManualOnly bool              `json:"manual_only"`
+	Cause        string            `json:"cause"`
+	Evidence     []string          `json:"evidence"`
+	Plan         []string          `json:"plan"`
+	Verification string            `json:"verification,omitempty"`
+	Confidence   float64           `json:"confidence"`
+	ActionID     *string           `json:"action_id"`
+	Params       map[string]string `json:"params"`
+	ManualOnly   bool              `json:"manual_only"`
 }
 
 // Diagnoser analyzes read-only incident context and proposes a catalog-validated remediation.
@@ -53,10 +54,17 @@ func ValidateAndClampAction(d Diagnosis, al catalog.NodeAllowlist) Diagnosis {
 			d.ManualOnly = true
 		} else {
 			d.ManualOnly = false
+			d.Verification = catalog.VerificationFor(*d.ActionID, d.Params)
 		}
 	}
 	if len(d.Plan) == 0 {
 		d.Plan = fallbackPlan(d)
+	}
+	if strings.TrimSpace(d.Verification) == "" {
+		d.Verification = catalog.VerificationFor("", nil)
+	}
+	if len(d.Verification) > 400 {
+		d.Verification = d.Verification[:400]
 	}
 	return d
 }

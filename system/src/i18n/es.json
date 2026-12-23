@@ -121,7 +121,13 @@
     "noFailedUnits": "Sin unidades fallidas",
     "collectedAt": "Última lectura",
     "readOnlyNote": "Solo lectura; el agente no modifica el sistema para recolectar estas métricas.",
-    "moreSensors": "sensores más"
+    "moreSensors": "sensores más",
+    "pveTitle": "Inventario Proxmox VE",
+    "pveReadOnly": "Solo lectura",
+    "pveGuests": "VMs / Contenedores",
+    "pveStorage": "Almacenamiento PVE",
+    "noPVEGuests": "Sin invitados reportados",
+    "noPVEStorage": "Sin almacenamiento reportado"
   },
   "logs": {
     "title": "Incidentes y Triaje",
@@ -177,7 +183,8 @@
     "aiSummaryLabel": "Lectura de la IA",
     "planStepsCount": "{{count}} pasos",
     "approvalQueued": "Aprobación firmada. Mostrando la ejecución del agente en el asistente.",
-    "copyLog": "Copiar log"
+    "copyLog": "Copiar log",
+    "verificationTitle": "Prueba de éxito esperada"
   },
   "approval": {
     "manualOnly": "Sin acción automática del catálogo. Sigue los pasos de revisión manual.",

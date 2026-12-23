@@ -615,6 +615,12 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
                           </ol>
                         </div>
                       )}
+                      {fb.verification && (
+                        <div className="space-y-1 rounded-lg border border-success/30 bg-success-container/15 px-2.5 py-2">
+                          <div className="text-[10px] font-semibold uppercase text-success">{t('incident.verificationTitle')}</div>
+                          <p className="text-[11px] text-on-surface leading-relaxed">{sanitizeSensitiveText(fb.verification)}</p>
+                        </div>
+                      )}
                       {fb.proposed_action && (
                         <div className="flex flex-wrap items-center gap-2 text-[11px]">
                           <span className="font-mono font-semibold text-primary">{fb.proposed_action}</span>
