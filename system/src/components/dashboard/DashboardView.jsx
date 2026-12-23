@@ -21,7 +21,7 @@ function nodeDeviceIcon(node) {
 }
 
 function KpiCard({ icon, iconColor, label, value, subtext, valueColor = 'text-on-surface', onClick }) {
-  const className = `dashboard-metric px-3 py-3 md:px-5 md:py-4 flex flex-col justify-between gap-3 text-left w-full ${onClick ? 'cursor-pointer transition-colors hover:bg-surface-container-low/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/45' : ''}`
+  const className = `group dashboard-metric px-3 py-3 md:px-5 md:py-4 flex flex-col justify-between gap-3 text-left w-full ${onClick ? 'cursor-pointer transition-colors duration-150 hover:bg-surface-container-high/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/45' : ''}`
   const content = (
     <>
       <div className="flex items-center justify-between gap-2">

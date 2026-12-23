@@ -4,6 +4,7 @@ import { usePolling } from '../../hooks/useApi'
 import { useI18n } from '../../contexts/I18nContext'
 import { Modal } from '../../components/shared/Modal'
 import { Badge } from '../../components/shared/Badge'
+import { Toast } from '../../components/shared/Toast'
 import { sanitizeSensitiveText } from '../../lib/sanitize'
 
 const EMPTY_FORM = {
@@ -251,8 +252,12 @@ export function AutomationsView() {
           <button type="button" onClick={refetch} className="font-semibold underline underline-offset-2">{t('common.retry')}</button>
         </div>
       )}
-      {actionError && <p role="alert" className="rounded-xl border border-error/40 bg-error-container/30 px-4 py-2.5 text-xs text-error">{actionError}</p>}
-      {notice && <p role="status" className="rounded-xl border border-success/35 bg-success-container/25 px-4 py-2.5 text-xs text-success">{notice}</p>}
+      <Toast
+        key={actionError || notice}
+        message={actionError || notice}
+        tone={actionError ? 'error' : 'success'}
+        onClose={() => { setActionError(''); setNotice('') }}
+      />
 
       {loading && !automations ? (
         <div className="space-y-3" role="status" aria-label={t('common.loading')}>

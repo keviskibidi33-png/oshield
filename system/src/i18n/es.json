@@ -151,7 +151,9 @@
     "guestDisk": "Disco máximo",
     "guestStatus": "Estado",
     "openNode": "Abrir nodo",
-    "guestName": "Nombre"
+    "guestName": "Nombre",
+    "coolifyApp": "App Coolify",
+    "coolifyProject": "Proyecto Coolify"
   },
   "logs": {
     "title": "Incidentes y Triaje",

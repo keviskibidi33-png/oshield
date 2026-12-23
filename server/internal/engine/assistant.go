@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/ozyshield/ozyshield-server/internal/db"
 	"github.com/ozyshield/ozyshield-shared/catalog"
@@ -807,6 +808,7 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 			running := 0
 			counts := make(map[string]int)
 			runningByProject := make(map[string]int)
+			coolifyByProject := make(map[string]map[string]struct{})
 			for _, c := range ds.Containers {
 				if c.State == "running" {
 					running++
@@ -816,7 +818,21 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 					if c.State == "running" {
 						runningByProject[c.Project]++
 					}
+					if c.CoolifyResource != "" {
+						if coolifyByProject[c.Project] == nil {
+							coolifyByProject[c.Project] = make(map[string]struct{})
+						}
+						coolifyByProject[c.Project][c.CoolifyResource] = struct{}{}
+					}
 				}
+			}
+			displayProject := func(project string) string {
+				if set := coolifyByProject[project]; len(set) == 1 {
+					for name := range set {
+						return name
+					}
+				}
+				return project
 			}
 			projectNames := append([]string(nil), ds.Projects...)
 			for p := range counts {
@@ -840,7 +856,7 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 				if i >= limit {
 					break
 				}
-				projParts = append(projParts, fmt.Sprintf("%s (%d/%d)", p, runningByProject[p], counts[p]))
+				projParts = append(projParts, fmt.Sprintf("%s (%d/%d)", displayProject(p), runningByProject[p], counts[p]))
 			}
 			if len(projectNames) > limit {
 				projParts = append(projParts, fmt.Sprintf("+%d", len(projectNames)-limit))
@@ -862,9 +878,10 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 					"todo": {}, "bien": {}, "sobre": {}, "para": {}, "tiene": {}, "running": {}, "compose": {},
 				}
 				var matchTokens []string
-				for _, tok := range strings.Fields(aspects.query) {
-					tok = strings.Trim(tok, "¿?¡!.,;:\"'()[]{}")
-					if len(tok) < 4 {
+				for _, tok := range strings.FieldsFunc(aspects.query, func(r rune) bool {
+					return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+				}) {
+					if len(tok) < 3 {
 						continue
 					}
 					if _, skip := stop[tok]; skip {
@@ -874,7 +891,7 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 				}
 				var matches []db.DockerContainerTelemetry
 				for _, c := range ds.Containers {
-					haystack := normalizeChatText(c.Name + " " + c.Service + " " + c.Project + " " + c.Image)
+					haystack := normalizeChatText(c.Name + " " + c.Service + " " + c.Project + " " + c.Image + " " + c.CoolifyResource + " " + c.CoolifyProject + " " + c.CoolifyService)
 					for _, tok := range matchTokens {
 						if strings.Contains(haystack, tok) {
 							matches = append(matches, c)
@@ -894,7 +911,9 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 							state += "/" + c.Health
 						}
 						label := c.Name
-						if c.Project != "" {
+						if c.CoolifyResource != "" {
+							label += " [" + c.CoolifyResource + "]"
+						} else if c.Project != "" {
 							label += " [" + c.Project + "]"
 						}
 						parts = append(parts, fmt.Sprintf("%s %s", label, state))

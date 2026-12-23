@@ -54,14 +54,17 @@ type PVEStatusTelemetry struct {
 
 // DockerContainerTelemetry is a read-only Docker container summary.
 type DockerContainerTelemetry struct {
-	Name    string   `json:"name"`
-	Image   string   `json:"image,omitempty"`
-	State   string   `json:"state"`
-	Status  string   `json:"status,omitempty"`
-	Project string   `json:"project,omitempty"`
-	Service string   `json:"service,omitempty"`
-	Health  string   `json:"health,omitempty"`
-	Ports   []string `json:"ports,omitempty"`
+	Name            string   `json:"name"`
+	Image           string   `json:"image,omitempty"`
+	State           string   `json:"state"`
+	Status          string   `json:"status,omitempty"`
+	Project         string   `json:"project,omitempty"`
+	Service         string   `json:"service,omitempty"`
+	Health          string   `json:"health,omitempty"`
+	Ports           []string `json:"ports,omitempty"`
+	CoolifyResource string   `json:"coolify_resource,omitempty"`
+	CoolifyProject  string   `json:"coolify_project,omitempty"`
+	CoolifyService  string   `json:"coolify_service,omitempty"`
 }
 
 // DockerStatusTelemetry is the bounded read-only Docker/Compose inventory exposed by a node.
@@ -296,14 +299,17 @@ func NormalizeNodeTelemetry(t NodeTelemetry) NodeTelemetry {
 				ports = append(ports, cleanPort)
 			}
 			docker.Containers = append(docker.Containers, DockerContainerTelemetry{
-				Name:    name,
-				Image:   sanitizeTelemetryText(c.Image, 160),
-				State:   state,
-				Status:  sanitizeTelemetryText(c.Status, 96),
-				Project: project,
-				Service: sanitizeTelemetryText(c.Service, 96),
-				Health:  health,
-				Ports:   ports,
+				Name:            name,
+				Image:           sanitizeTelemetryText(c.Image, 160),
+				State:           state,
+				Status:          sanitizeTelemetryText(c.Status, 96),
+				Project:         project,
+				Service:         sanitizeTelemetryText(c.Service, 96),
+				Health:          health,
+				Ports:           ports,
+				CoolifyResource: sanitizeTelemetryText(c.CoolifyResource, 96),
+				CoolifyProject:  sanitizeTelemetryText(c.CoolifyProject, 96),
+				CoolifyService:  sanitizeTelemetryText(c.CoolifyService, 96),
 			})
 		}
 		if len(docker.Projects) > 0 || len(docker.Containers) > 0 {

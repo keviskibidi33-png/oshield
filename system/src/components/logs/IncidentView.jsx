@@ -6,6 +6,7 @@ import { copyToClipboard } from '../../lib/clipboard'
 import { useI18n } from '../../contexts/I18nContext'
 import { AIIcon } from '../shared/AIIcon'
 import { Modal } from '../shared/Modal'
+import { Toast } from '../shared/Toast'
 import { ApprovalSheet } from '../../features/approvals/ApprovalSheet'
 import { Badge } from '../shared/Badge'
 import { sanitizeSensitiveText } from '../../lib/sanitize'
@@ -188,6 +189,14 @@ export function IncidentView({ onOpenChat }) {
   const hasExecutableAction = Boolean(incident.proposed_action && !incident.manual_only)
   const allManualStepsChecked = Boolean(planModalIncident?.plan?.length) &&
     planModalIncident.plan.every((_, idx) => checkedSteps[idx])
+  const toastError = statusErr || rediagnoseErr
+  const toastMessage = toastError || statusMsg || rediagnoseMsg
+  const clearToast = () => {
+    setStatusErr('')
+    setStatusMsg('')
+    setRediagnoseErr('')
+    setRediagnoseMsg('')
+  }
 
   async function handleApplyPlan() {
     if (!incident || rediagnosing || updating) return
@@ -258,13 +267,6 @@ export function IncidentView({ onOpenChat }) {
           </button>
         </div>
       </div>
-
-      {statusErr && (
-        <p className="text-xs text-error bg-error/10 border border-error/30 rounded-xl px-3 py-2">{statusErr}</p>
-      )}
-      {statusMsg && (
-        <p className="text-xs text-success bg-success/10 border border-success/30 rounded-xl px-3 py-2">{statusMsg}</p>
-      )}
 
       {/* Incident context */}
       <dl className="grid grid-cols-2 gap-x-5 gap-y-4 border-y border-outline-variant/75 px-1 py-4 sm:grid-cols-4">
@@ -343,19 +345,6 @@ export function IncidentView({ onOpenChat }) {
             </button>
           </div>
         </div>
-
-        {rediagnoseErr && (
-          <p className="text-xs text-error bg-error/10 border border-error/30 rounded-xl px-3 py-2 flex items-start gap-2">
-            <span className="material-symbols-outlined text-[16px]">error</span>
-            {rediagnoseErr}
-          </p>
-        )}
-        {rediagnoseMsg && (
-          <p className="text-xs text-success bg-success/10 border border-success/30 rounded-xl px-3 py-2 flex items-center gap-2">
-            <span className="material-symbols-outlined text-[16px]">check_circle</span>
-            {rediagnoseMsg}
-          </p>
-        )}
 
         <div className="border-l-2 border-primary/35 bg-primary/5 px-4 py-4 space-y-3">
           <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-primary">
@@ -538,6 +527,12 @@ export function IncidentView({ onOpenChat }) {
           </div>
         )}
       </Modal>
+      <Toast
+        key={toastMessage}
+        message={toastMessage}
+        tone={toastError ? 'error' : 'success'}
+        onClose={clearToast}
+      />
     </div>
   )
 }

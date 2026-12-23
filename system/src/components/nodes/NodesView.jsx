@@ -69,9 +69,12 @@ function groupDockerProjects(containers) {
 
 function dockerProjectDisplayName(group, t) {
   const project = (group?.project || '').trim()
+  const containers = group?.containers || []
+  const coolifyResources = [...new Set(containers.map((container) => (container.coolify_resource || '').trim()).filter(Boolean))]
+  if (coolifyResources.length === 1) return coolifyResources[0]
   if (!project) return t('nodes.standalone')
-  const haystack = (group.containers || [])
-    .flatMap((container) => [container.name, container.image, container.service])
+  const haystack = containers
+    .flatMap((container) => [container.name, container.image, container.service, container.coolify_resource, container.coolify_project])
     .join(' ')
     .toLowerCase()
   const known = [
@@ -112,6 +115,12 @@ function ContainerDetailList({ containers, t }) {
             )}
             {container.project && (
               <div><span className="font-semibold">{t('nodes.project')}:</span> <span className="font-mono">{sanitizeSensitiveText(container.project)}</span></div>
+            )}
+            {container.coolify_resource && (
+              <div><span className="font-semibold">{t('nodes.coolifyApp')}:</span> <span className="font-mono">{sanitizeSensitiveText(container.coolify_resource)}</span></div>
+            )}
+            {container.coolify_project && (
+              <div><span className="font-semibold">{t('nodes.coolifyProject')}:</span> <span className="font-mono">{sanitizeSensitiveText(container.coolify_project)}</span></div>
             )}
             {container.image && (
               <div className="sm:col-span-2 truncate" title={container.image}>

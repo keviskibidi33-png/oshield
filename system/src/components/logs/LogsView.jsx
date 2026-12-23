@@ -7,6 +7,7 @@ import { Badge, incidentStatusVariant } from '../shared/Badge'
 import { sanitizeSensitiveText } from '../../lib/sanitize'
 
 const CLOSED_STATUSES = new Set(['resolved', 'rejected', 'annulled'])
+const DIMMED_STATUSES = new Set(['annulled', 'rejected', 'cancelled'])
 
 export function LogsView() {
   const navigate = useNavigate()
@@ -154,7 +155,7 @@ export function LogsView() {
                 key={inc.id}
                 type="button"
                 onClick={() => navigate(`/incidents/${inc.id}`)}
-                 className="data-row w-full text-left p-4 space-y-1.5 hover:bg-surface-container-low"
+                className={`data-row w-full text-left p-4 space-y-1.5 hover:bg-surface-container-low transition-opacity ${DIMMED_STATUSES.has(inc.status) ? 'opacity-55 hover:opacity-80' : ''}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge>
@@ -185,7 +186,7 @@ export function LogsView() {
                     aria-label={inc.id}
                     onClick={() => navigate(`/incidents/${inc.id}`)}
                     onKeyDown={(event) => { if (event.key === 'Enter') navigate(`/incidents/${inc.id}`) }}
-                    className="data-row hover:bg-surface-container-low cursor-pointer transition-colors focus-visible:bg-surface-container-low"
+                    className={`data-row hover:bg-surface-container-low cursor-pointer transition-all focus-visible:bg-surface-container-low ${DIMMED_STATUSES.has(inc.status) ? 'opacity-55 hover:opacity-80' : ''}`}
                   >
                     <td className="py-3.5 px-5"><Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge></td>
                     <td className="py-3.5 px-4 font-mono text-xs text-on-surface">{inc.node_id}</td>

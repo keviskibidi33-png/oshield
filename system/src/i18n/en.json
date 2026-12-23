@@ -151,7 +151,9 @@
     "guestDisk": "Max disk",
     "guestStatus": "Status",
     "openNode": "Open node",
-    "guestName": "Name"
+    "guestName": "Name",
+    "coolifyApp": "Coolify app",
+    "coolifyProject": "Coolify project"
   },
   "logs": {
     "title": "Incidents & Triage",

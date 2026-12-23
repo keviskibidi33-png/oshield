@@ -112,14 +112,17 @@ func collectDockerStatus(ctx context.Context, proxyURL string) *DockerStatus {
 		}
 		sort.Strings(ports)
 		status.Containers = append(status.Containers, DockerContainer{
-			Name:    name,
-			Image:   sanitizeText(item.Image, 160),
-			State:   state,
-			Status:  sanitizeText(item.Status, 96),
-			Project: project,
-			Service: service,
-			Health:  health,
-			Ports:   ports,
+			Name:            name,
+			Image:           sanitizeText(item.Image, 160),
+			State:           state,
+			Status:          sanitizeText(item.Status, 96),
+			Project:         project,
+			Service:         service,
+			Health:          health,
+			Ports:           ports,
+			CoolifyResource: sanitizeText(item.Labels["coolify.resourceName"], 96),
+			CoolifyProject:  sanitizeText(item.Labels["coolify.projectName"], 96),
+			CoolifyService:  sanitizeText(item.Labels["coolify.serviceName"], 96),
 		})
 	}
 	sort.Slice(status.Containers, func(i, j int) bool {

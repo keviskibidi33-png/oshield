@@ -16,7 +16,13 @@ func TestCollectDockerStatusInventory(t *testing.T) {
 		_ = json.NewEncoder(w).Encode([]map[string]interface{}{
 			{
 				"Names": []string{"/ozymem-server"}, "Image": "ozymem-server:latest", "State": "running", "Status": "Up 2 hours (healthy)",
-				"Labels": map[string]string{"com.docker.compose.project": "ozymem-partnet", "com.docker.compose.service": "server"},
+				"Labels": map[string]string{
+					"com.docker.compose.project": "ozymem-partnet",
+					"com.docker.compose.service": "server",
+					"coolify.resourceName":       "ozymem-app",
+					"coolify.projectName":        "programas",
+					"coolify.serviceName":        "ozymem",
+				},
 				"Ports": []map[string]interface{}{
 					{"PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
 					{"PrivatePort": 443, "Type": "tcp"},
@@ -59,6 +65,9 @@ func TestCollectDockerStatusInventory(t *testing.T) {
 	}
 	if len(server.Ports) != 2 || server.Ports[0] != "443/tcp" || server.Ports[1] != "8080->80/tcp" {
 		t.Fatalf("unexpected server ports: %+v", server.Ports)
+	}
+	if server.CoolifyResource != "ozymem-app" || server.CoolifyProject != "programas" || server.CoolifyService != "ozymem" {
+		t.Fatalf("unexpected coolify labels: %+v", server)
 	}
 	if memgraph := byName["ozymem-memgraph"]; memgraph.Project != "ozymem-partnet" || memgraph.Service != "memgraph" {
 		t.Fatalf("unexpected memgraph container: %+v", memgraph)
