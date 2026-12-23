@@ -134,6 +134,9 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
   - `ozyagent` sin privilegios con regla `sudoers` limitada a `qm status *`; watcher PVE lee `qm status` correctamente.
   - Inventario real de PVE: VM `100` (Ubuntu-Server, running) y CT `101` (`pbs`, running). Solo VM 100 está permitida en `deploy/pve/allowlist.yaml`.
 - Producción ahora tiene dos nodos reales: `vm100` (`ubuntu-geofal`, Docker/Coolify, enforce) y `pve` (hipervisor Proxmox, dry_run).
+- Panel Coolify: `http://192.168.18.250:8000/login`; credenciales de administrador reiniciadas en `C:\Users\Lenovo\AppData\Local\Temp\opencode\coolify_credentials.txt` (fuera del repo). App OzyShield id 65, proyecto `programas`, rama `feat/hitl-remediation`.
+- Producción OzyShield: `http://192.168.18.250:7823`; credenciales owner en `C:\Users\Lenovo\AppData\Local\Temp\opencode\ozyshield_prod_credentials.txt` (fuera del repo).
+- `shield.geofal.com.pe` resuelve a `38.253.180.213`, pero no se alcanzó desde la red de pruebas y VM100 sigue con Tailscale `Logged out`; el acceso validado hoy es por LAN `192.168.18.250:7823`.
 - Limpieza de incidentes:
   - Producción: eliminados 24 incidentes de pruebas E2E (`ozy-canary`) y ruido de healthchecks `dockerd`; queda 1 incidente real de log de sistema (`dockerd copy stream failed` 04:16 UTC). Contenedor de prueba `ozy-canary` eliminado.
   - Base local de pruebas: eliminados todos los incidentes mock (`inc_sim_*`, `inc_offline_*`); quedan 0.
