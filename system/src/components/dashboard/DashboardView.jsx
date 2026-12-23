@@ -12,9 +12,18 @@ function isNodeOnline(lastSeen) {
   return Date.now() - new Date(lastSeen).getTime() < 90_000
 }
 
-function KpiCard({ icon, iconColor, label, value, subtext, valueColor = 'text-on-surface' }) {
-  return (
-    <div className="dashboard-metric px-3 py-3 md:px-5 md:py-4 flex flex-col justify-between gap-3">
+function nodeDeviceIcon(node) {
+  const id = String(node?.node_id || '').toLowerCase()
+  const name = String(node?.name || '').toLowerCase()
+  if (node?.telemetry?.pve || id === 'pve' || name.includes('proxmox')) return 'dns'
+  if (node?.telemetry?.docker || id.includes('vm') || name.includes('ubuntu')) return 'computer'
+  return 'developer_board'
+}
+
+function KpiCard({ icon, iconColor, label, value, subtext, valueColor = 'text-on-surface', onClick }) {
+  const className = `dashboard-metric px-3 py-3 md:px-5 md:py-4 flex flex-col justify-between gap-3 text-left w-full ${onClick ? 'cursor-pointer transition-colors hover:bg-surface-container-low/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/45' : ''}`
+  const content = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] md:text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
           {label}
@@ -25,8 +34,16 @@ function KpiCard({ icon, iconColor, label, value, subtext, valueColor = 'text-on
         <div className={`text-2xl md:text-3xl font-bold tracking-tight ${valueColor}`}>{value}</div>
         <div className="text-xs text-on-surface-variant mt-1">{subtext}</div>
       </div>
-    </div>
+    </>
   )
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={className}>
+        {content}
+      </button>
+    )
+  }
+  return <div className={className}>{content}</div>
 }
 
 export function DashboardView() {
@@ -82,31 +99,35 @@ export function DashboardView() {
           icon="dns"
           iconColor="text-primary"
           label={t('dashboard.totalNodes')}
-          value={nodesReady ? nodeList.length : '—'}
+          value={nodesReady ? nodeList.length : '-'}
           subtext={nodesReady ? t('dashboard.nodesOnlineOf', { online: onlineCount, total: nodeList.length }) : t('common.unknown')}
+          onClick={() => navigate('/nodes')}
         />
         <KpiCard
           icon={activeCount > 0 ? 'warning' : 'verified_user'}
           iconColor={activeCount > 0 ? 'text-error' : 'text-success'}
           label={t('dashboard.activeIncidents')}
-          value={incidentsReady ? String(activeCount).padStart(2, '0') : '—'}
+          value={incidentsReady ? String(activeCount).padStart(2, '0') : '-'}
           valueColor={activeCount > 0 ? 'text-error' : 'text-success'}
           subtext={!incidentsReady ? t('common.unknown') : activeCount > 0 ? t('dashboard.highPriorityCount', { count: activeCount }) : t('dashboard.allClear')}
+          onClick={() => navigate('/logs')}
         />
         <KpiCard
           icon="task_alt"
           iconColor="text-primary"
           label={t('dashboard.resolved')}
-          value={incidentsReady ? resolvedCount : '—'}
+          value={incidentsReady ? resolvedCount : '-'}
           subtext={incidentsReady ? t('dashboard.resolvedRatio', { resolved: resolvedCount, total: incList.length }) : t('common.unknown')}
+          onClick={() => navigate('/logs')}
         />
         <KpiCard
           icon="monitor_heart"
           iconColor={healthPct === null ? 'text-on-surface-variant' : healthPct >= 80 ? 'text-success' : 'text-tertiary'}
           label={t('dashboard.systemHealth')}
-          value={healthPct === null ? '—' : `${healthPct}%`}
+          value={healthPct === null ? '-' : `${healthPct}%`}
           valueColor={healthPct === null ? 'text-on-surface-variant' : healthPct >= 80 ? 'text-success' : 'text-tertiary'}
           subtext={nodesReady ? t('dashboard.healthyNodes', { online: onlineCount }) : t('common.unknown')}
+          onClick={() => navigate('/nodes')}
         />
       </section>
 
@@ -142,13 +163,19 @@ export function DashboardView() {
                       onClick={() => navigate(`/nodes/${n.node_id}`)}
                       className="data-row w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-surface-container-low transition-colors focus-visible:relative"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full ${online ? 'bg-success' : 'bg-error'}`} />
-                          <span className="font-mono text-sm font-semibold text-on-surface truncate">{n.name || n.node_id}</span>
-                        </div>
-                        <div className="text-xs text-on-surface-variant mt-1">
-                          {n.os} · {activeSvc}/{svcs.length} {t('dashboard.services').toLowerCase()} · {formatRelativeTime(n.last_seen)}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${online ? 'bg-primary/10 text-primary' : 'bg-error-container/30 text-error'}`}>
+                          <span className="material-symbols-outlined text-[19px]" aria-hidden="true">{nodeDeviceIcon(n)}</span>
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`w-2 h-2 shrink-0 rounded-full ${online ? 'bg-success' : 'bg-error'}`} />
+                            <span className="font-mono text-sm font-semibold text-on-surface truncate">{n.name || n.node_id}</span>
+                          </div>
+                          <div className="text-[10px] text-on-surface-variant mt-0.5 flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[12px]" aria-hidden="true">memory</span>
+                            {n.cpu_count || 0} vCPU · {n.os} · {activeSvc}/{svcs.length} {t('dashboard.services').toLowerCase()} · {formatRelativeTime(n.last_seen)}
+                          </div>
                         </div>
                       </div>
                       <span className="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
@@ -183,7 +210,20 @@ export function DashboardView() {
                           onKeyDown={(event) => { if (event.key === 'Enter') navigate(`/nodes/${n.node_id}`) }}
                           className="data-row hover:bg-surface-container-low cursor-pointer transition-colors focus-visible:bg-surface-container-low"
                         >
-                          <td className="py-3.5 px-5 font-mono font-medium text-on-surface">{n.name || n.node_id}</td>
+                          <td className="py-3.5 px-5">
+                            <div className="flex items-center gap-2.5">
+                              <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${online ? 'bg-primary/10 text-primary' : 'bg-error-container/30 text-error'}`}>
+                                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{nodeDeviceIcon(n)}</span>
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-mono font-medium text-on-surface truncate">{n.name || n.node_id}</div>
+                                <div className="mt-0.5 flex items-center gap-1 text-[10px] text-on-surface-variant">
+                                  <span className="material-symbols-outlined text-[12px]" aria-hidden="true">memory</span>
+                                  {n.cpu_count || 0} vCPU · {n.mode || 'dry_run'}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
                           <td className="py-3.5 px-4">
                             <Badge variant={online ? 'ok' : 'offline'}>
                               {online ? t('common.online') : t('common.offline')}

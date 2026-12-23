@@ -54,13 +54,14 @@ type PVEStatusTelemetry struct {
 
 // DockerContainerTelemetry is a read-only Docker container summary.
 type DockerContainerTelemetry struct {
-	Name    string `json:"name"`
-	Image   string `json:"image,omitempty"`
-	State   string `json:"state"`
-	Status  string `json:"status,omitempty"`
-	Project string `json:"project,omitempty"`
-	Service string `json:"service,omitempty"`
-	Health  string `json:"health,omitempty"`
+	Name    string   `json:"name"`
+	Image   string   `json:"image,omitempty"`
+	State   string   `json:"state"`
+	Status  string   `json:"status,omitempty"`
+	Project string   `json:"project,omitempty"`
+	Service string   `json:"service,omitempty"`
+	Health  string   `json:"health,omitempty"`
+	Ports   []string `json:"ports,omitempty"`
 }
 
 // DockerStatusTelemetry is the bounded read-only Docker/Compose inventory exposed by a node.
@@ -283,6 +284,17 @@ func NormalizeNodeTelemetry(t NodeTelemetry) NodeTelemetry {
 			if project != "" {
 				addProject(project)
 			}
+			var ports []string
+			for _, p := range c.Ports {
+				if len(ports) >= 16 {
+					break
+				}
+				cleanPort := sanitizeTelemetryText(p, 32)
+				if cleanPort == "" {
+					continue
+				}
+				ports = append(ports, cleanPort)
+			}
 			docker.Containers = append(docker.Containers, DockerContainerTelemetry{
 				Name:    name,
 				Image:   sanitizeTelemetryText(c.Image, 160),
@@ -291,6 +303,7 @@ func NormalizeNodeTelemetry(t NodeTelemetry) NodeTelemetry {
 				Project: project,
 				Service: sanitizeTelemetryText(c.Service, 96),
 				Health:  health,
+				Ports:   ports,
 			})
 		}
 		if len(docker.Projects) > 0 || len(docker.Containers) > 0 {

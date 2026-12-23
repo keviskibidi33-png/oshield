@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -16,6 +17,12 @@ type dockerAPIContainer struct {
 	State  string            `json:"State"`
 	Status string            `json:"Status"`
 	Labels map[string]string `json:"Labels"`
+	Ports  []struct {
+		IP          string `json:"IP"`
+		PrivatePort int    `json:"PrivatePort"`
+		PublicPort  int    `json:"PublicPort"`
+		Type        string `json:"Type"`
+	} `json:"Ports"`
 }
 
 func collectDockerStatus(ctx context.Context, proxyURL string) *DockerStatus {
@@ -87,6 +94,23 @@ func collectDockerStatus(ctx context.Context, proxyURL string) *DockerStatus {
 		if project != "" {
 			addProject(project)
 		}
+		var ports []string
+		seenPorts := make(map[string]struct{})
+		for _, port := range item.Ports {
+			if port.PrivatePort <= 0 || len(ports) >= 16 {
+				continue
+			}
+			label := fmt.Sprintf("%d/%s", port.PrivatePort, sanitizeText(port.Type, 8))
+			if port.PublicPort > 0 {
+				label = fmt.Sprintf("%d->%s", port.PublicPort, label)
+			}
+			if _, dup := seenPorts[label]; dup {
+				continue
+			}
+			seenPorts[label] = struct{}{}
+			ports = append(ports, label)
+		}
+		sort.Strings(ports)
 		status.Containers = append(status.Containers, DockerContainer{
 			Name:    name,
 			Image:   sanitizeText(item.Image, 160),
@@ -95,6 +119,7 @@ func collectDockerStatus(ctx context.Context, proxyURL string) *DockerStatus {
 			Project: project,
 			Service: service,
 			Health:  health,
+			Ports:   ports,
 		})
 	}
 	sort.Slice(status.Containers, func(i, j int) bool {

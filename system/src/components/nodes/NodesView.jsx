@@ -5,6 +5,7 @@ import { api } from '../../lib/api'
 import { useI18n } from '../../contexts/I18nContext'
 import { Badge, incidentStatusVariant } from '../shared/Badge'
 import { DeployAgentModal } from '../shared/DeployAgentModal'
+import { Modal } from '../shared/Modal'
 import { sanitizeSensitiveText } from '../../lib/sanitize'
 
 function isNodeOnline(lastSeen) {
@@ -43,12 +44,210 @@ function topTemperatures(temperatures, limit = 5) {
   return [...temperatures].sort((a, b) => Number(b.celsius) - Number(a.celsius)).slice(0, limit)
 }
 
+function containerStateVariant(state) {
+  if (state === 'running') return 'ok'
+  if (state === 'paused' || state === 'restarting') return 'warning'
+  if (state === 'exited' || state === 'dead') return 'critical'
+  return 'default'
+}
+
+function groupDockerProjects(containers) {
+  const groups = new Map()
+  for (const container of containers || []) {
+    const project = (container.project || '').trim()
+    if (!groups.has(project)) groups.set(project, [])
+    groups.get(project).push(container)
+  }
+  return [...groups.entries()]
+    .map(([project, items]) => ({
+      project,
+      containers: items,
+      running: items.filter((item) => item.state === 'running').length,
+    }))
+    .sort((a, b) => b.containers.length - a.containers.length)
+}
+
+function ContainerDetailList({ containers, t }) {
+  return (
+    <div className="space-y-2">
+      {(containers || []).map((container) => (
+        <div key={container.name} className="rounded-xl border border-outline-variant/70 p-3 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 break-all font-mono text-xs font-semibold text-on-surface">{sanitizeSensitiveText(container.name)}</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {container.health && (
+                <Badge variant={container.health === 'healthy' ? 'ok' : container.health === 'unhealthy' ? 'critical' : 'warning'}>
+                  {container.health}
+                </Badge>
+              )}
+              <Badge variant={containerStateVariant(container.state)}>{container.state}</Badge>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-1 text-[11px] text-on-surface-variant sm:grid-cols-2">
+            {container.service && (
+              <div><span className="font-semibold">{t('nodes.serviceLabel')}:</span> <span className="font-mono">{sanitizeSensitiveText(container.service)}</span></div>
+            )}
+            {container.project && (
+              <div><span className="font-semibold">{t('nodes.project')}:</span> <span className="font-mono">{sanitizeSensitiveText(container.project)}</span></div>
+            )}
+            {container.image && (
+              <div className="sm:col-span-2 truncate" title={container.image}>
+                <span className="font-semibold">{t('nodes.image')}:</span> <span className="font-mono">{sanitizeSensitiveText(container.image)}</span>
+              </div>
+            )}
+            {container.ports?.length > 0 && (
+              <div className="sm:col-span-2">
+                <span className="font-semibold">{t('nodes.ports')}:</span> <span className="font-mono">{container.ports.join(', ')}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function NodeDetailModal({ detail, node, nodes, t, formatBytes, onClose, navigate }) {
+  if (!detail) return null
+  const containers = node?.telemetry?.docker?.containers || []
+  const pve = node?.telemetry?.pve || null
+  const title = detail.type === 'service'
+    ? `${t('nodes.serviceDetailTitle')}: ${detail.service}`
+    : detail.type === 'project'
+      ? `${t('nodes.projectDetailTitle')}: ${detail.project || t('nodes.standalone')}`
+      : `${t('nodes.guestDetailTitle')}: ${detail.guest?.name || detail.guest?.id || ''}`
+
+  let content = null
+  if (detail.type === 'service') {
+    const query = String(detail.service || '').toLowerCase()
+    const related = containers.filter((container) =>
+      [container.name, container.service, container.project, container.image]
+        .some((value) => String(value || '').toLowerCase().includes(query))
+    )
+    const showDocker = query === 'docker' || query === 'containerd'
+    const showPve = ['pveproxy', 'pvedaemon', 'pvestatd'].includes(query) || Boolean(pve)
+    content = (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+          <span>{t('nodes.machine')}: <span className="font-mono text-on-surface">{node.name || node.node_id}</span></span>
+          <Badge variant={detail.state === 'active' ? 'ok' : detail.state === 'inactive' || detail.state === 'failed' ? 'critical' : 'default'}>{detail.state}</Badge>
+        </div>
+        {showDocker && containers.length > 0 ? (
+          <div className="space-y-3">
+            {groupDockerProjects(containers).map((group) => (
+              <div key={group.project || 'standalone'} className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-on-surface">{group.project || t('nodes.standalone')}</span>
+                  <span className="text-[11px] text-on-surface-variant">{t('nodes.runningOf', { running: group.running, total: group.containers.length })}</span>
+                </div>
+                <ContainerDetailList containers={group.containers} t={t} />
+              </div>
+            ))}
+          </div>
+        ) : related.length > 0 ? (
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">{t('nodes.serviceRelated')}</div>
+            <ContainerDetailList containers={related} t={t} />
+          </div>
+        ) : null}
+        {showPve && pve?.guests?.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">{t('nodes.pveGuests')}</div>
+            <div className="space-y-1.5">
+              {pve.guests.map((guest) => (
+                <div key={`${guest.type}-${guest.id}`} className="flex items-center justify-between gap-2 rounded-xl border border-outline-variant/70 px-3 py-2 text-xs">
+                  <span className="font-mono text-on-surface">{guest.id} · {sanitizeSensitiveText(guest.name || t('common.unknown'))} <span className="text-[10px] uppercase text-on-surface-variant">{guest.type}</span></span>
+                  <Badge variant={guest.status === 'running' ? 'ok' : 'offline'}>{guest.status}</Badge>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {!showDocker && !showPve && related.length === 0 && (
+          <p className="rounded-xl border border-outline-variant/70 bg-surface-container-low/40 px-3.5 py-3 text-xs leading-5 text-on-surface-variant">
+            {t('nodes.serviceDetailEmpty')}
+          </p>
+        )}
+      </div>
+    )
+  } else if (detail.type === 'project') {
+    const projectContainers = containers.filter((container) => (container.project || '').trim() === detail.project)
+    content = (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+          <span>{t('nodes.machine')}: <span className="font-mono text-on-surface">{node.name || node.node_id}</span></span>
+          <span>{projectContainers.length} {t('nodes.containers').toLowerCase()}</span>
+        </div>
+        <ContainerDetailList containers={projectContainers} t={t} />
+      </div>
+    )
+  } else if (detail.type === 'guest') {
+    const guest = detail.guest || {}
+    const linkedNode = (nodes || []).find((item) =>
+      item.node_id === guest.name || item.node_id === `vm${guest.id}` || item.name === guest.name
+    )
+    content = (
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="rounded-xl border border-outline-variant/70 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-on-surface-variant">{t('nodes.guestId')}</div>
+            <div className="mt-1 font-mono text-base font-bold text-on-surface">{guest.id ?? '-'}</div>
+          </div>
+          <div className="rounded-xl border border-outline-variant/70 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-on-surface-variant">{t('nodes.guestType')}</div>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">{guest.type === 'lxc' ? 'deployed_code' : 'computer'}</span>
+              <span className="text-sm font-semibold uppercase text-on-surface">{guest.type || '-'}</span>
+            </div>
+          </div>
+          <div className="rounded-xl border border-outline-variant/70 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-on-surface-variant">{t('nodes.guestStatus')}</div>
+            <div className="mt-1"><Badge variant={guest.status === 'running' ? 'ok' : guest.status === 'paused' || guest.status === 'suspended' ? 'warning' : 'offline'}>{guest.status}</Badge></div>
+          </div>
+          <div className="rounded-xl border border-outline-variant/70 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-on-surface-variant">{t('nodes.guestCPUs')}</div>
+            <div className="mt-1 text-sm font-semibold text-on-surface">{guest.cpus || 0} vCPU</div>
+          </div>
+          <div className="rounded-xl border border-outline-variant/70 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-on-surface-variant">{t('nodes.guestMemory')}</div>
+            <div className="mt-1 text-sm font-semibold text-on-surface">{formatBytes(guest.max_memory_bytes)}</div>
+          </div>
+          <div className="rounded-xl border border-outline-variant/70 p-3">
+            <div className="text-[10px] uppercase tracking-wider text-on-surface-variant">{t('nodes.guestDisk')}</div>
+            <div className="mt-1 text-sm font-semibold text-on-surface">{formatBytes(guest.max_disk_bytes)}</div>
+          </div>
+        </div>
+        <div className="text-xs text-on-surface-variant">
+          {t('nodes.machine')}: <span className="font-mono text-on-surface">{sanitizeSensitiveText(guest.name || t('common.unknown'))}</span>
+        </div>
+        {linkedNode && (
+          <button
+            type="button"
+            onClick={() => { onClose(); navigate(`/nodes/${linkedNode.node_id}`) }}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary/90"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">dns</span>
+            {t('nodes.openNode')}: {linkedNode.name || linkedNode.node_id}
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <Modal open={Boolean(detail)} onClose={onClose} title={title}>
+      {content}
+    </Modal>
+  )
+}
+
 export function NodesView() {
   const { id: selectedNodeId } = useParams()
   const navigate = useNavigate()
   const { t, formatRelativeTime } = useI18n()
   const [search, setSearch] = useState('')
   const [showDeploy, setShowDeploy] = useState(false)
+  const [detail, setDetail] = useState(null)
 
   const fetchNodes = useCallback(() => api.get('/nodes'), [])
   const fetchIncidents = useCallback(() => api.get('/incidents'), [])
@@ -77,8 +276,11 @@ export function NodesView() {
     const services = Object.entries(selectedNode.services || {})
     const telemetry = selectedNode.telemetry || null
     const maxTemp = telemetry ? maxTemperature(telemetry.temperatures) : null
+    const dockerContainers = telemetry?.docker?.containers || []
+    const dockerProjects = groupDockerProjects(dockerContainers)
 
     return (
+      <>
       <div className="max-w-[1280px] mx-auto px-4 md:px-8 pt-6 md:pt-8 pb-12 space-y-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -261,14 +463,23 @@ export function NodesView() {
                       {telemetry.pve.guests?.length > 0 ? (
                         <div className="mt-2 space-y-1.5">
                           {telemetry.pve.guests.map((guest) => (
-                            <div key={`${guest.type}-${guest.id}`} className="flex items-center justify-between gap-2 text-xs border-b border-outline-variant/45 pb-1.5">
-                              <span className="min-w-0 truncate text-on-surface">
-                                <span className="font-mono font-semibold">{guest.id}</span> · {guest.name || t('common.unknown')} <span className="text-[10px] uppercase text-on-surface-variant">{guest.type}</span>
+                            <button
+                              key={`${guest.type}-${guest.id}`}
+                              type="button"
+                              onClick={() => setDetail({ type: 'guest', guest })}
+                              className="w-full flex items-center justify-between gap-2 text-left text-xs border-b border-outline-variant/45 pb-2 pt-1 px-1.5 -mx-1.5 rounded-lg hover:bg-surface-container-low focus-visible:bg-surface-container-low focus-visible:outline-none"
+                            >
+                              <span className="min-w-0 truncate text-on-surface flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">{guest.type === 'lxc' ? 'deployed_code' : 'computer'}</span>
+                                <span><span className="font-mono font-semibold">{guest.id}</span> · {guest.name || t('common.unknown')} <span className="text-[10px] uppercase text-on-surface-variant">{guest.type}</span></span>
                               </span>
-                              <Badge variant={guest.status === 'running' ? 'ok' : guest.status === 'paused' || guest.status === 'suspended' ? 'warning' : 'offline'}>
-                                {guest.status}
-                              </Badge>
-                            </div>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                <Badge variant={guest.status === 'running' ? 'ok' : guest.status === 'paused' || guest.status === 'suspended' ? 'warning' : 'offline'}>
+                                  {guest.status}
+                                </Badge>
+                                <span className="material-symbols-outlined text-[15px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+                              </span>
+                            </button>
                           ))}
                         </div>
                       ) : (
@@ -321,19 +532,72 @@ export function NodesView() {
             {services.map(([svc, state]) => {
               const isBad = state === 'inactive' || state === 'failed'
               return (
-                <div
+                <button
                   key={svc}
-                  className={`p-3.5 border-b flex items-center justify-between ${
+                  type="button"
+                  onClick={() => setDetail({ type: 'service', service: svc, state })}
+                  className={`p-3.5 border-b flex items-center justify-between gap-2 text-left rounded-lg transition-colors hover:bg-surface-container-low focus-visible:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                     isBad ? 'border-error/40 bg-error-container/10' : 'border-outline-variant/65'
                   }`}
                 >
-                  <span className="font-mono text-xs font-semibold text-on-surface">{svc}</span>
-                  <Badge variant={state === 'active' ? 'ok' : isBad ? 'critical' : 'default'}>{state}</Badge>
-                </div>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="material-symbols-outlined text-[17px] text-on-surface-variant" aria-hidden="true">
+                      {svc === 'docker' ? 'deployed_code' : ['pveproxy', 'pvedaemon', 'pvestatd'].includes(svc) ? 'dns' : 'settings_suggest'}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-on-surface truncate">{svc}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <Badge variant={state === 'active' ? 'ok' : isBad ? 'critical' : 'default'}>{state}</Badge>
+                    <span className="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+                  </span>
+                </button>
               )
             })}
           </div>
         </section>
+
+        {dockerContainers.length > 0 && (
+          <section className="space-y-3 border-b border-outline-variant/80 py-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-primary text-[20px]">apps</span>
+                <h2 className="text-sm font-semibold text-on-surface">{t('nodes.appsTitle')}</h2>
+              </div>
+              <span className="text-[11px] text-on-surface-variant">
+                {t('nodes.appsCount', { projects: dockerProjects.length, containers: dockerContainers.length })}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {dockerProjects.map((group) => (
+                <button
+                  key={group.project || 'standalone'}
+                  type="button"
+                  onClick={() => setDetail({ type: 'project', project: group.project })}
+                  className="rounded-xl border border-outline-variant/70 bg-surface-container-lowest/50 p-3.5 text-left space-y-2 transition-colors hover:border-primary/45 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate font-mono text-xs font-semibold text-on-surface">{group.project || t('nodes.standalone')}</span>
+                    <span className="material-symbols-outlined text-[17px] text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">
+                    <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-success" />{t('nodes.runningOf', { running: group.running, total: group.containers.length })}</span>
+                  </div>
+                  <div className="space-y-1">
+                    {group.containers.slice(0, 3).map((container) => (
+                      <div key={container.name} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="min-w-0 truncate font-mono text-on-surface-variant">{container.name}</span>
+                        <span className={`shrink-0 ${container.state === 'running' ? 'text-success' : 'text-on-surface-variant'}`}>{container.state}</span>
+                      </div>
+                    ))}
+                    {group.containers.length > 3 && (
+                      <div className="text-[10px] text-on-surface-variant">+{group.containers.length - 3} {t('nodes.containers').toLowerCase()}</div>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="space-y-3 py-5">
           <div className="flex items-center gap-2">
@@ -362,6 +626,16 @@ export function NodesView() {
           )}
         </section>
       </div>
+      <NodeDetailModal
+        detail={detail}
+        node={selectedNode}
+        nodes={nodes || []}
+        t={t}
+        formatBytes={formatBytes}
+        onClose={() => setDetail(null)}
+        navigate={navigate}
+      />
+      </>
     )
   }
 

@@ -61,13 +61,14 @@ type PVEStatus struct {
 
 // DockerContainer is a bounded read-only Docker container summary.
 type DockerContainer struct {
-	Name    string `json:"name"`
-	Image   string `json:"image,omitempty"`
-	State   string `json:"state"`
-	Status  string `json:"status,omitempty"`
-	Project string `json:"project,omitempty"`
-	Service string `json:"service,omitempty"`
-	Health  string `json:"health,omitempty"`
+	Name    string   `json:"name"`
+	Image   string   `json:"image,omitempty"`
+	State   string   `json:"state"`
+	Status  string   `json:"status,omitempty"`
+	Project string   `json:"project,omitempty"`
+	Service string   `json:"service,omitempty"`
+	Health  string   `json:"health,omitempty"`
+	Ports   []string `json:"ports,omitempty"`
 }
 
 // DockerStatus holds the bounded Docker container and Compose project inventory.

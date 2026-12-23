@@ -17,6 +17,10 @@ func TestCollectDockerStatusInventory(t *testing.T) {
 			{
 				"Names": []string{"/ozymem-server"}, "Image": "ozymem-server:latest", "State": "running", "Status": "Up 2 hours (healthy)",
 				"Labels": map[string]string{"com.docker.compose.project": "ozymem-partnet", "com.docker.compose.service": "server"},
+				"Ports": []map[string]interface{}{
+					{"PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+					{"PrivatePort": 443, "Type": "tcp"},
+				},
 			},
 			{
 				"Names": []string{"/ozymem-memgraph"}, "Image": "memgraph/memgraph:latest", "State": "running", "Status": "Up 2 hours",
@@ -52,6 +56,9 @@ func TestCollectDockerStatusInventory(t *testing.T) {
 	server := byName["ozymem-server"]
 	if server.Health != "healthy" || server.Service != "server" || server.Project != "ozymem-partnet" {
 		t.Fatalf("unexpected server container: %+v", server)
+	}
+	if len(server.Ports) != 2 || server.Ports[0] != "443/tcp" || server.Ports[1] != "8080->80/tcp" {
+		t.Fatalf("unexpected server ports: %+v", server.Ports)
 	}
 	if memgraph := byName["ozymem-memgraph"]; memgraph.Project != "ozymem-partnet" || memgraph.Service != "memgraph" {
 		t.Fatalf("unexpected memgraph container: %+v", memgraph)
