@@ -424,7 +424,11 @@
     "agentModeEnforce": "Live execution (enforce)",
     "agentDryRunNote": "Node is in dry_run: the agent will simulate execution without changing the system.",
     "agentAlreadyApproved": "The action is already approved; check its progress in agent activity.",
-    "agentActionLabel": "Remediation order"
+    "agentActionLabel": "Remediation order",
+    "toggleHistory": "Toggle conversations",
+    "resizeHandle": "Drag to resize chat width",
+    "collapse": "Collapse chat",
+    "sessionCount": "{{count}} saved chats"
   },
   "teams": {
     "title": "Teams",

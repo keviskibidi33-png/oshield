@@ -59,6 +59,23 @@ type PVEStatus struct {
 	Storage []PVEStorage `json:"storage,omitempty"`
 }
 
+// DockerContainer is a bounded read-only Docker container summary.
+type DockerContainer struct {
+	Name    string `json:"name"`
+	Image   string `json:"image,omitempty"`
+	State   string `json:"state"`
+	Status  string `json:"status,omitempty"`
+	Project string `json:"project,omitempty"`
+	Service string `json:"service,omitempty"`
+	Health  string `json:"health,omitempty"`
+}
+
+// DockerStatus holds the bounded Docker container and Compose project inventory.
+type DockerStatus struct {
+	Projects   []string          `json:"projects,omitempty"`
+	Containers []DockerContainer `json:"containers,omitempty"`
+}
+
 // Snapshot is the bounded read-only host telemetry attached to agent heartbeats.
 type Snapshot struct {
 	CollectedAt       time.Time            `json:"collected_at"`
@@ -78,6 +95,7 @@ type Snapshot struct {
 	FailedUnits       []string             `json:"failed_units,omitempty"`
 	SystemState       string               `json:"system_state,omitempty"`
 	PVE               *PVEStatus           `json:"pve,omitempty"`
+	Docker            *DockerStatus        `json:"docker,omitempty"`
 }
 
 // CommandRunner abstracts read-only systemctl calls for tests.
@@ -90,18 +108,19 @@ type diskSample struct {
 
 // Collector reads procfs, sysfs, statfs and systemctl state without mutating the host.
 type Collector struct {
-	mu           sync.Mutex
-	procRoot     string
-	sysRoot      string
-	diskPaths    []string
-	runner       CommandRunner
-	statFS       func(path string) (diskSample, error)
-	pveTokenFile string
-	pveAPIURL    string
-	pveCAFile    string
-	prevTotal    uint64
-	prevIdle     uint64
-	hasPrevStat  bool
+	mu             sync.Mutex
+	procRoot       string
+	sysRoot        string
+	diskPaths      []string
+	runner         CommandRunner
+	statFS         func(path string) (diskSample, error)
+	pveTokenFile   string
+	pveAPIURL      string
+	pveCAFile      string
+	dockerProxyURL string
+	prevTotal      uint64
+	prevIdle       uint64
+	hasPrevStat    bool
 }
 
 // NewCollector creates a read-only telemetry collector for the provided disk paths.
@@ -125,6 +144,11 @@ func (c *Collector) EnablePVE(tokenFile, apiURL, caFile string) {
 	c.pveTokenFile = strings.TrimSpace(tokenFile)
 	c.pveAPIURL = strings.TrimRight(strings.TrimSpace(apiURL), "/")
 	c.pveCAFile = strings.TrimSpace(caFile)
+}
+
+// EnableDocker attaches a read-only Docker socket proxy inventory collector.
+func (c *Collector) EnableDocker(proxyURL string) {
+	c.dockerProxyURL = strings.TrimRight(strings.TrimSpace(proxyURL), "/")
 }
 
 // Collect returns a fresh snapshot of host telemetry. Failures are omitted field-by-field.
@@ -171,6 +195,11 @@ func (c *Collector) Collect() Snapshot {
 	if c.pveTokenFile != "" {
 		if pve := collectPVEStatus(context.Background(), c.pveTokenFile, c.pveAPIURL, c.pveCAFile); pve != nil {
 			s.PVE = pve
+		}
+	}
+	if c.dockerProxyURL != "" {
+		if docker := collectDockerStatus(context.Background(), c.dockerProxyURL); docker != nil {
+			s.Docker = docker
 		}
 	}
 	return s

@@ -286,3 +286,40 @@ func TestEnsureRemediationPlanAddsValidatedProposal(t *testing.T) {
 		t.Fatalf("expected incident feedback with verification check, got %+v", reply.IncidentFeedback)
 	}
 }
+
+func TestDockerProjectTelemetryAndDirectQuestion(t *testing.T) {
+	store := db.NewMemoryStore()
+	now := time.Now().UTC()
+	_ = store.RegisterNode(db.Node{
+		NodeID: "vm100", Name: "ubuntu-geofal", OS: "linux", Mode: "enforce", LastSeen: now,
+		Telemetry: &db.NodeTelemetry{
+			CollectedAt: now,
+			Docker: &db.DockerStatusTelemetry{
+				Projects: []string{"ozymem-partnet", "supabase"},
+				Containers: []db.DockerContainerTelemetry{
+					{Name: "ozymem-server", State: "running", Health: "healthy", Project: "ozymem-partnet", Service: "server"},
+					{Name: "ozymem-memgraph", State: "running", Project: "ozymem-partnet", Service: "memgraph"},
+					{Name: "supabase-auth", State: "running", Project: "supabase", Service: "auth"},
+				},
+			},
+		},
+	})
+	action := "docker.image_prune"
+	_, _ = store.AddIncident(db.Incident{ID: "inc_disk", NodeID: "vm100", Kind: "disk_critical", Service: "docker", Status: "critical", ProposedAction: &action, Timestamp: now})
+
+	snap := BuildInfrastructureSnapshot(context.Background(), store, "")
+	if !strings.Contains(snap.RawXML, `"project":"ozymem-partnet"`) || !strings.Contains(snap.RawXML, `"name":"ozymem-server"`) {
+		t.Fatalf("expected Docker inventory in snapshot: %s", snap.RawXML)
+	}
+	h := HeuristicAssistant{}
+	reply, err := h.Chat(context.Background(), ChatRequest{Message: "¿Cómo está el proyecto ozymem?", Lang: "es", Snapshot: snap})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reply.Reply, "ozymem-partnet") || !strings.Contains(reply.Reply, "ozymem-server") {
+		t.Fatalf("expected Docker project/container details, got %q", reply.Reply)
+	}
+	if len(reply.IncidentFeedback) != 0 || len(reply.ProposedActions) != 0 {
+		t.Fatalf("project status question must not include incident plan, got %+v", reply)
+	}
+}

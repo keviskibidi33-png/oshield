@@ -52,6 +52,23 @@ type PVEStatusTelemetry struct {
 	Storage []PVEStorageTelemetry `json:"storage,omitempty"`
 }
 
+// DockerContainerTelemetry is a read-only Docker container summary.
+type DockerContainerTelemetry struct {
+	Name    string `json:"name"`
+	Image   string `json:"image,omitempty"`
+	State   string `json:"state"`
+	Status  string `json:"status,omitempty"`
+	Project string `json:"project,omitempty"`
+	Service string `json:"service,omitempty"`
+	Health  string `json:"health,omitempty"`
+}
+
+// DockerStatusTelemetry is the bounded read-only Docker/Compose inventory exposed by a node.
+type DockerStatusTelemetry struct {
+	Projects   []string                   `json:"projects,omitempty"`
+	Containers []DockerContainerTelemetry `json:"containers,omitempty"`
+}
+
 // NodeTelemetry is the normalized, secret-free host telemetry reported by ozyagent.
 type NodeTelemetry struct {
 	CollectedAt       time.Time              `json:"collected_at"`
@@ -71,6 +88,7 @@ type NodeTelemetry struct {
 	FailedUnits       []string               `json:"failed_units,omitempty"`
 	SystemState       string                 `json:"system_state,omitempty"`
 	PVE               *PVEStatusTelemetry    `json:"pve,omitempty"`
+	Docker            *DockerStatusTelemetry `json:"docker,omitempty"`
 }
 
 // NormalizeNodeTelemetry bounds and sanitizes agent-reported telemetry before persistence or API exposure.
@@ -221,6 +239,62 @@ func NormalizeNodeTelemetry(t NodeTelemetry) NodeTelemetry {
 		}
 		if pve.Version != "" || pve.Node != "" || len(pve.Guests) > 0 || len(pve.Storage) > 0 {
 			out.PVE = pve
+		}
+	}
+
+	if t.Docker != nil {
+		docker := &DockerStatusTelemetry{}
+		seenProjects := make(map[string]struct{})
+		addProject := func(name string) {
+			name = sanitizeTelemetryText(name, 96)
+			if name == "" || len(docker.Projects) >= 64 {
+				return
+			}
+			if _, ok := seenProjects[name]; ok {
+				return
+			}
+			seenProjects[name] = struct{}{}
+			docker.Projects = append(docker.Projects, name)
+		}
+		for _, p := range t.Docker.Projects {
+			addProject(p)
+		}
+		for _, c := range t.Docker.Containers {
+			if len(docker.Containers) >= 120 {
+				break
+			}
+			name := sanitizeTelemetryText(c.Name, 128)
+			if name == "" {
+				continue
+			}
+			state := strings.ToLower(strings.TrimSpace(c.State))
+			switch state {
+			case "running", "exited", "created", "paused", "restarting", "removing", "dead":
+			default:
+				state = "unknown"
+			}
+			health := strings.ToLower(strings.TrimSpace(c.Health))
+			switch health {
+			case "healthy", "unhealthy", "starting":
+			default:
+				health = ""
+			}
+			project := sanitizeTelemetryText(c.Project, 96)
+			if project != "" {
+				addProject(project)
+			}
+			docker.Containers = append(docker.Containers, DockerContainerTelemetry{
+				Name:    name,
+				Image:   sanitizeTelemetryText(c.Image, 160),
+				State:   state,
+				Status:  sanitizeTelemetryText(c.Status, 96),
+				Project: project,
+				Service: sanitizeTelemetryText(c.Service, 96),
+				Health:  health,
+			})
+		}
+		if len(docker.Projects) > 0 || len(docker.Containers) > 0 {
+			out.Docker = docker
 		}
 	}
 	return out

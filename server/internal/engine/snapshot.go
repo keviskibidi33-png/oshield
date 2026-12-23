@@ -10,7 +10,7 @@ import (
 	"github.com/ozyshield/ozyshield-shared/catalog"
 )
 
-const maxSnapshotBytes = 16384
+const maxSnapshotBytes = 32768
 
 // SnapIncidentSummary holds a sanitized active incident summary for heuristic/LLM assistants.
 type SnapIncidentSummary struct {

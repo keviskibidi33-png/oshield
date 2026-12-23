@@ -20,6 +20,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const [sessions, setSessions] = useState([])
   const [sessionsLoading, setSessionsLoading] = useState(false)
   const [creatingSession, setCreatingSession] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 1024))
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -36,7 +37,6 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
   const [cancellingActionId, setCancellingActionId] = useState('')
   const bottomRef = useRef(null)
   const actionsRef = useRef(null)
-  const historyDetailsRef = useRef(null)
   const composerRef = useRef(null)
 
   const refreshSessions = useCallback(async () => {
@@ -93,7 +93,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
       setInput('')
       setClosedProposalIds(new Set())
       rememberSession(id)
-      if (historyDetailsRef.current) historyDetailsRef.current.open = false
+      if (typeof window !== 'undefined' && window.innerWidth < 768) setHistoryOpen(false)
       await refreshSessions()
     } catch (e) {
       setError(e.message || t('chat.sessionCreateError'))
@@ -112,7 +112,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
       localStorage.setItem(CHAT_SESSION_STORAGE_KEY, session.id)
       setMessages(history.map((message) => ({ ...message, role: message.role })))
       setClosedProposalIds(new Set())
-      if (historyDetailsRef.current) historyDetailsRef.current.open = false
+      if (typeof window !== 'undefined' && window.innerWidth < 768) setHistoryOpen(false)
     } catch (e) {
       setError(e.message || t('common.error'))
     }
@@ -407,71 +407,127 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
     .filter((a) => ACTIVE_ACTION_STATUSES.has(a.status) || (a.created_at && Date.now() - new Date(a.created_at).getTime() < RECENT_ACTION_WINDOW_MS))
     .slice(0, 3)
 
+  const currentSession = sessions.find((session) => session.id === sessionId)
+  const currentTitle = currentSession?.title ? sanitizeSensitiveText(currentSession.title) : t('chat.conversation')
+
   return (
-    <div className="chat-panel flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-outline-variant/75 pb-3">
-        <details ref={historyDetailsRef} className="chat-history relative min-w-0">
-          <summary
-            aria-label={t('chat.history')}
-            className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-xl px-2.5 text-xs font-semibold text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:ring-2 focus-visible:ring-primary/45"
-          >
-            <span className="material-symbols-outlined text-[17px] text-primary" aria-hidden="true">history</span>
+    <div className="chat-panel relative flex h-full min-h-0">
+      {historyOpen && (
+        <button
+          type="button"
+          aria-label={t('common.close')}
+          tabIndex={-1}
+          onClick={() => setHistoryOpen(false)}
+          className="absolute inset-0 z-20 cursor-default bg-[#142626]/25 backdrop-blur-[1px] md:hidden"
+        />
+      )}
+      <aside
+        className={`${historyOpen ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-30 w-[min(18rem,86%)] shrink-0 flex-col border-r border-outline-variant/75 bg-surface-container-lowest p-2.5 shadow-2xl md:static md:z-auto md:w-48 md:shadow-none lg:w-52`}
+        aria-label={t('chat.history')}
+      >
+        <div className="flex items-center justify-between gap-1 px-1 pb-2">
+          <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+            <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">forum</span>
             <span className="truncate">{t('chat.history')}</span>
             {sessionsLoading ? (
-              <span className="material-symbols-outlined animate-spin text-[15px] text-on-surface-variant" aria-label={t('common.loading')}>progress_activity</span>
+              <span className="material-symbols-outlined animate-spin text-[14px]" aria-label={t('common.loading')}>progress_activity</span>
             ) : (
-              <span className="font-mono text-[10px] text-on-surface-variant">{sessions.length}</span>
+              <span className="font-mono text-[10px]">{sessions.length}</span>
             )}
-            <span className="material-symbols-outlined text-[17px] text-on-surface-variant" aria-hidden="true">expand_more</span>
-          </summary>
-          <div className="absolute left-0 top-[calc(100%+8px)] z-30 max-h-72 w-[min(22rem,calc(100vw-3rem))] overflow-y-auto rounded-2xl border border-outline-variant/80 bg-surface-container-lowest p-2 shadow-xl">
-            {sessionsLoading && sessions.length === 0 && (
-              <div className="space-y-2 p-2" role="status" aria-label={t('common.loading')}>
-                {[0, 1].map((item) => <div key={item} className="h-9 animate-pulse rounded-lg bg-surface-container-low" />)}
-              </div>
-            )}
-            {!sessionsLoading && sessions.length === 0 && (
-              <p className="px-2.5 py-3 text-xs leading-5 text-on-surface-variant">{t('chat.noSessions')}</p>
-            )}
-            <div role="list" aria-label={t('chat.history')}>
-              {sessions.map((session) => {
-                const title = sanitizeSensitiveText(session.title || session.id)
-                return (
-                  <div key={session.id} role="listitem" className={`flex min-w-0 items-center gap-1 rounded-xl ${session.id === sessionId ? 'bg-primary/8' : 'hover:bg-surface-container-low'}`}>
-                  <button
-                    type="button"
-                    onClick={() => openConversation(session)}
-                    className="min-h-11 min-w-0 flex-1 truncate rounded-lg px-2.5 text-left text-xs text-on-surface focus-visible:ring-2 focus-visible:ring-primary/45"
-                    aria-current={session.id === sessionId ? 'page' : undefined}
-                  >
-                    {title}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteConversation(session)}
-                    aria-label={t('chat.deleteSession', { title })}
-                    className="grid min-h-10 min-w-10 place-items-center rounded-xl text-on-surface-variant hover:bg-error-container/40 hover:text-error focus-visible:ring-2 focus-visible:ring-error/40"
-                  >
-                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">delete</span>
-                  </button>
-                </div>
-                )
-              })}
-            </div>
-          </div>
-        </details>
+          </span>
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(false)}
+            aria-label={t('chat.toggleHistory')}
+            title={t('chat.toggleHistory')}
+            className="grid min-h-8 min-w-8 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container md:hidden"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">close</span>
+          </button>
+        </div>
         <button
           type="button"
           onClick={startNewConversation}
           disabled={creatingSession}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-wait disabled:opacity-65 focus-visible:ring-2 focus-visible:ring-primary/50"
+          className="mb-2 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-2.5 text-xs font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-wait disabled:opacity-65 focus-visible:ring-2 focus-visible:ring-primary/50"
         >
           <span className={`material-symbols-outlined text-[17px] ${creatingSession ? 'animate-spin' : ''}`} aria-hidden="true">{creatingSession ? 'progress_activity' : 'add'}</span>
-          <span>{creatingSession ? t('chat.creatingSession') : t('chat.newSession')}</span>
+          <span className="truncate">{creatingSession ? t('chat.creatingSession') : t('chat.newSession')}</span>
         </button>
-      </div>
+        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar space-y-0.5 pr-0.5" role="list" aria-label={t('chat.history')}>
+          {sessionsLoading && sessions.length === 0 && (
+            <div className="space-y-2 p-1" role="status" aria-label={t('common.loading')}>
+              {[0, 1, 2].map((item) => <div key={item} className="h-9 animate-pulse rounded-lg bg-surface-container-low" />)}
+            </div>
+          )}
+          {!sessionsLoading && sessions.length === 0 && (
+            <p className="px-1.5 py-3 text-[11px] leading-5 text-on-surface-variant">{t('chat.noSessions')}</p>
+          )}
+          {sessions.map((session) => {
+            const title = sanitizeSensitiveText(session.title || session.id)
+            const active = session.id === sessionId
+            return (
+              <div
+                key={session.id}
+                role="listitem"
+                className={`group flex min-w-0 items-center gap-0.5 rounded-xl border ${active ? 'border-primary/25 bg-primary/10' : 'border-transparent hover:bg-surface-container-low'}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => openConversation(session)}
+                  className="min-h-10 min-w-0 flex-1 truncate rounded-lg px-2.5 text-left text-[11px] text-on-surface focus-visible:ring-2 focus-visible:ring-primary/45"
+                  aria-current={active ? 'page' : undefined}
+                  title={title}
+                >
+                  {title}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteConversation(session)}
+                  aria-label={t('chat.deleteSession', { title })}
+                  className="grid min-h-9 min-w-9 shrink-0 place-items-center rounded-lg text-on-surface-variant opacity-70 hover:bg-error-container/40 hover:text-error hover:opacity-100 focus-visible:ring-2 focus-visible:ring-error/40"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      </aside>
 
-      {/* Messages */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-outline-variant/75 pb-2.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((value) => !value)}
+              aria-label={t('chat.toggleHistory')}
+              aria-expanded={historyOpen}
+              title={t('chat.toggleHistory')}
+              className="grid min-h-9 min-w-9 shrink-0 place-items-center rounded-lg text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-primary/45"
+            >
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">{historyOpen ? 'menu_open' : 'history'}</span>
+            </button>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-on-surface">{currentTitle}</div>
+              <div className="truncate text-[10px] text-on-surface-variant">{t('chat.sessionCount', { count: sessions.length })}</div>
+            </div>
+          </div>
+          {!historyOpen && (
+            <button
+              type="button"
+              onClick={startNewConversation}
+              disabled={creatingSession}
+              aria-label={t('chat.newSession')}
+              title={t('chat.newSession')}
+              className="grid min-h-9 min-w-9 shrink-0 place-items-center rounded-lg border border-outline-variant/70 text-primary hover:bg-primary/10 disabled:opacity-50"
+            >
+              <span className={`material-symbols-outlined text-[18px] ${creatingSession ? 'animate-spin' : ''}`} aria-hidden="true">{creatingSession ? 'progress_activity' : 'add'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Messages */}
       <div
         className="flex-1 overflow-y-auto custom-scrollbar py-4"
         role="log"
@@ -799,6 +855,7 @@ export function ChatPanel({ nodeId = '', incidentContext = null }) {
             />
           )}
         </Modal>
+      </div>
       </div>
     </div>
   )

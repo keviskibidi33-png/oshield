@@ -424,7 +424,11 @@
     "agentModeEnforce": "Ejecución real (enforce)",
     "agentDryRunNote": "El nodo está en dry_run: el agente simulará la ejecución sin cambiar el sistema.",
     "agentAlreadyApproved": "La acción ya fue aprobada; revisa su avance en la actividad del agente.",
-    "agentActionLabel": "Orden de remediación"
+    "agentActionLabel": "Orden de remediación",
+    "toggleHistory": "Mostrar u ocultar conversaciones",
+    "resizeHandle": "Arrastra para ajustar el ancho del chat",
+    "collapse": "Colapsar chat",
+    "sessionCount": "{{count}} chats guardados"
   },
   "teams": {
     "title": "Equipos",

@@ -158,7 +158,7 @@ Responde ÚNICAMENTE con un objeto JSON válido:
   ]
 }
 Reglas estrictas:
-1. Primero responde exactamente a lo que preguntó el operador usando el historial de la conversación. No repitas una alerta genérica si el usuario saluda o hace una pregunta conversacional.
+1. Primero responde exactamente a lo que preguntó el operador usando el historial de la conversación. Si pregunta por el estado general, el servidor, contenedores, proyectos, VMs o almacenamiento, responde con datos concretos del snapshot (nombres, estados, métricas) y explica su significado. No repitas una alerta genérica si el usuario saluda o hace una pregunta conversacional.
 2. Si el usuario saluda, responde de forma natural y breve, sin volcar la lista completa de incidentes.
 3. Para preguntas simples de telemetría (temperatura, CPU, memoria, disco, uptime, kernel, unidades fallidas) responde con los datos del campo "telemetry" de cada nodo del snapshot, de forma directa y breve, y deja incident_feedback como [] y proposed_actions como []. No muestres planes de remediación para una consulta simple.
 4. Solo incluye incident_feedback y proposed_actions cuando la pregunta se refiera a un incidente, error, fallo, diagnóstico, plan de solución o remediación, o cuando el contexto sea un briefing de salud. En ese caso explica diagnóstico, evidencia y plan usando solo incidentes activos del snapshot.
@@ -373,9 +373,8 @@ func IsIncidentQuery(message string) bool {
 		"incident", "problem", "error", "fall", "fail", "critic", "alert",
 		"diagn", "plan", "solucion", "correg", "corrig", "arregl", "remedi",
 		"reinici", "restart", "deten", "stop", "inici", "start", "aprob",
-		"caid", "offline", "contenedor", "container", "docker", "servicio",
-		"service", "log", "excepc", "sucede", "pasa", "ocurre", "rediagn",
-		"investig", "analiz", "virtual machine", "maquina virtual", "nodo", " node ", " vm ",
+		"caid", "offline", "excepc", "sucede", "pasa", "ocurre", "rediagn",
+		"investig", "analiz",
 	}
 	padded := " " + text + " "
 	for _, kw := range keywords {
@@ -474,7 +473,9 @@ type telemetryAspects struct {
 	disk    bool
 	system  bool
 	pve     bool
+	docker  bool
 	generic bool
+	query   string
 }
 
 func detectTelemetryAspects(message string) telemetryAspects {
@@ -500,8 +501,10 @@ func detectTelemetryAspects(message string) telemetryAspects {
 		pve: containsAny("proxmox", "pveversion", "quorum", "lxc", "qemu", "invitado", "guests") ||
 			strings.Contains(padded, " pve ") || strings.Contains(padded, " vm ") ||
 			strings.Contains(padded, " vms ") || strings.Contains(padded, " ct "),
+		docker: containsAny("docker", "contenedor", "contenedores", "proyecto", "proyectos", "compose", "stack", "imagen", "imagenes"),
+		query:  text,
 	}
-	if !a.temp && !a.cpu && !a.memory && !a.disk && !a.system && !a.pve {
+	if !a.temp && !a.cpu && !a.memory && !a.disk && !a.system && !a.pve && !a.docker {
 		a.generic = true
 	}
 	return a
@@ -731,6 +734,124 @@ func formatNodeTelemetryLine(n SnapNode, aspects telemetryAspects, isEn bool) st
 			}
 			if len(pveParts) > 0 {
 				add(strings.Join(pveParts, " · "))
+			}
+		}
+	}
+	if aspects.docker || aspects.generic {
+		if t.Docker == nil {
+			if aspects.docker {
+				if isEn {
+					add("no Docker inventory reported yet")
+				} else {
+					add("sin inventario Docker reportado aún")
+				}
+			}
+		} else {
+			ds := t.Docker
+			running := 0
+			counts := make(map[string]int)
+			runningByProject := make(map[string]int)
+			for _, c := range ds.Containers {
+				if c.State == "running" {
+					running++
+				}
+				if c.Project != "" {
+					counts[c.Project]++
+					if c.State == "running" {
+						runningByProject[c.Project]++
+					}
+				}
+			}
+			projectNames := append([]string(nil), ds.Projects...)
+			for p := range counts {
+				found := false
+				for _, existing := range projectNames {
+					if existing == p {
+						found = true
+						break
+					}
+				}
+				if !found {
+					projectNames = append(projectNames, p)
+				}
+			}
+			limit := 6
+			if aspects.docker {
+				limit = 12
+			}
+			projParts := make([]string, 0, limit)
+			for i, p := range projectNames {
+				if i >= limit {
+					break
+				}
+				projParts = append(projParts, fmt.Sprintf("%s (%d/%d)", p, runningByProject[p], counts[p]))
+			}
+			if len(projectNames) > limit {
+				projParts = append(projParts, fmt.Sprintf("+%d", len(projectNames)-limit))
+			}
+			summary := fmt.Sprintf("Docker: %d/%d running", running, len(ds.Containers))
+			if len(projParts) > 0 {
+				if isEn {
+					summary += " · Projects: " + strings.Join(projParts, ", ")
+				} else {
+					summary += " · Proyectos: " + strings.Join(projParts, ", ")
+				}
+			}
+			add(summary)
+
+			if aspects.docker {
+				stop := map[string]struct{}{
+					"docker": {}, "contenedor": {}, "contenedores": {}, "proyecto": {}, "proyectos": {},
+					"servidor": {}, "estado": {}, "como": {}, "esta": {}, "estan": {}, "cual": {}, "cuales": {},
+					"todo": {}, "bien": {}, "sobre": {}, "para": {}, "tiene": {}, "running": {}, "compose": {},
+				}
+				var matchTokens []string
+				for _, tok := range strings.Fields(aspects.query) {
+					tok = strings.Trim(tok, "¿?¡!.,;:\"'()[]{}")
+					if len(tok) < 4 {
+						continue
+					}
+					if _, skip := stop[tok]; skip {
+						continue
+					}
+					matchTokens = append(matchTokens, tok)
+				}
+				var matches []db.DockerContainerTelemetry
+				for _, c := range ds.Containers {
+					haystack := normalizeChatText(c.Name + " " + c.Service + " " + c.Project + " " + c.Image)
+					for _, tok := range matchTokens {
+						if strings.Contains(haystack, tok) {
+							matches = append(matches, c)
+							break
+						}
+					}
+				}
+				if len(matches) > 0 {
+					limitMatch := 12
+					parts := make([]string, 0, limitMatch)
+					for i, c := range matches {
+						if i >= limitMatch {
+							break
+						}
+						state := c.State
+						if c.Health != "" {
+							state += "/" + c.Health
+						}
+						label := c.Name
+						if c.Project != "" {
+							label += " [" + c.Project + "]"
+						}
+						parts = append(parts, fmt.Sprintf("%s %s", label, state))
+					}
+					text := "Containers: " + strings.Join(parts, ", ")
+					if isEn {
+						text = "Containers: " + strings.Join(parts, ", ")
+					}
+					if len(matches) > limitMatch {
+						text += fmt.Sprintf(" +%d", len(matches)-limitMatch)
+					}
+					add(text)
+				}
 			}
 		}
 	}

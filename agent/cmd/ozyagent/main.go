@@ -67,6 +67,8 @@ func main() {
 	telCollector := telemetry.NewCollector(cfg.DiskPaths)
 	if cfg.Mode == "pve" {
 		telCollector.EnablePVE(cfg.PVETokenFile, cfg.PVEAPIURL, cfg.PVECAFile)
+	} else {
+		telCollector.EnableDocker(cfg.DockerProxyURL)
 	}
 	hb.SetTelemetryProvider(func() json.RawMessage {
 		raw, err := json.Marshal(telCollector.Collect())
