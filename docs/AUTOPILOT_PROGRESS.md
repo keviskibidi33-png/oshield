@@ -297,6 +297,23 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
 - Verificación: `server go test ./...` OK (incluye tests `internal/coolify`), `agent go test ./...` OK, `system vitest` 19/47 OK, build Vite/Android OK. Playwright: hover KPI cambia, chat Coolify responde con `exited:unhealthy`, respuesta formateada en 7 bloques, 0 errores de consola.
 - Commit desplegado: `7a21820`. APK debug actualizada. Pendiente: logs completos de build/deploy de Coolify (la API usada entrega estado/fechas; el detalle histórico está en Coolify).
 
+## Historial de actividad y atribución de comandos (2026-12-24)
+- Agente `0.8.0` incorpora colector de solo lectura `internal/telemetry/activity`:
+  - Consulta `journalctl --since "7 days ago"` filtrado por `sudo`, `su`, `sshd` y `sshd-session` (hasta 1200 líneas, timeout 4 s) con fallback a `/var/log/auth.log` o `/var/log/secure` (tail 512 KiB).
+  - Extrae usuario, usuario objetivo, comando ejecutado, tipo, resultado, TTY, directorio de trabajo, origen y timestamp.
+  - Sanitiza secretos/tokens en comandos con `filter.Sanitize` y acota el payload a 80 eventos y el caché a 60 s. Configurable con `OZY_ACTIVITY_SINCE` (por defecto `7 days ago`).
+- Servidor:
+  - Migración `0007_activity_events.sql`: tabla `node_activity_events` con deduplicación por `(node_id, event_key)` e índices por fecha, nodo y usuario.
+  - `POST /v1/agent/heartbeat` normaliza la telemetría y persiste el historial; `GET /v1/activity` (autenticado) expone filtros `node_id`, `user`, `q`, `kind` y `limit` (máx. 200).
+  - El snapshot de IA (`recent_activity`) incluye hasta 30 eventos sanitizados; el prompt exige atribuir comandos/sesiones solo con datos registrados.
+- UI:
+  - `/nodes/:id` muestra la sección `Actividad reciente del sistema` con tabla en escritorio y tarjetas en móvil, usuarios objetivo, comando, resultado y origen; i18n ES/EN actualizado.
+- Verificación en producción (commit `ce0e8be`, agentes `0.8.0` en `vm100` y `pve`):
+  - Ambos nodos reportan `activity.source=journalctl`, `since=7 days ago`, 80 eventos.
+  - `GET /v1/activity` devolvió eventos reales de `sudo` (p. ej. `ozyagent -> root /usr/sbin/qm status 100`), sesiones `su`, logins SSH aceptados/fallidos y comandos históricos de `sysadmin` del 23/12.
+  - Prueba de chat real: respondió con usuario `sysadmin`, comando vía `sudo`, resultado y fecha/hora desde el historial persistido, sin propuestas de remediación.
+  - `agent go test ./...`, `server go test ./...` (incluye test de filtros `/v1/activity`), `system vitest` 19 archivos/47 pruebas y build Vite OK.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
