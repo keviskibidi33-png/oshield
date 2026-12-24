@@ -286,15 +286,19 @@ function NodeDetailModal({ detail, node, nodes, t, formatBytes, onClose, navigat
 export function NodesView() {
   const { id: selectedNodeId } = useParams()
   const navigate = useNavigate()
-  const { t, formatRelativeTime } = useI18n()
+  const { t, formatRelativeTime, formatDateTime } = useI18n()
   const [search, setSearch] = useState('')
   const [showDeploy, setShowDeploy] = useState(false)
   const [detail, setDetail] = useState(null)
 
   const fetchNodes = useCallback(() => api.get('/nodes'), [])
   const fetchIncidents = useCallback(() => api.get('/incidents'), [])
+  const fetchActivity = useCallback(() => (
+    selectedNodeId ? api.get(`/activity?node_id=${encodeURIComponent(selectedNodeId)}&limit=30`) : Promise.resolve([])
+  ), [selectedNodeId])
   const { data: nodes, loading, error, refetch } = usePolling(fetchNodes, 5000)
   const { data: incidents } = usePolling(fetchIncidents, 5000)
+  const { data: activity, loading: activityLoading } = usePolling(fetchActivity, 10000)
 
   const nodeList = useMemo(() => {
     const list = nodes || []
@@ -320,6 +324,7 @@ export function NodesView() {
     const maxTemp = telemetry ? maxTemperature(telemetry.temperatures) : null
     const dockerContainers = telemetry?.docker?.containers || []
     const dockerProjects = groupDockerProjects(dockerContainers)
+    const activityList = Array.isArray(activity) ? activity : []
 
     return (
       <>
@@ -645,6 +650,78 @@ export function NodesView() {
             </div>
           </section>
         )}
+
+        <section className="space-y-3 border-b border-outline-variant/80 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary text-[20px]">history</span>
+              <h2 className="text-sm font-semibold text-on-surface">{t('nodes.activityTitle')}</h2>
+            </div>
+            <span className="text-[11px] text-on-surface-variant">{t('nodes.activitySubtitle')}</span>
+          </div>
+          {activityLoading && !activity ? (
+            <div className="space-y-2" role="status" aria-label={t('common.loading')}>
+              {[0, 1, 2].map((item) => <div key={item} className="h-12 animate-pulse rounded-xl bg-surface-container-low" />)}
+            </div>
+          ) : activityList.length === 0 ? (
+            <p className="rounded-xl border border-outline-variant/70 bg-surface-container-low/35 px-3.5 py-3 text-xs text-on-surface-variant">{t('nodes.activityEmpty')}</p>
+          ) : (
+            <>
+              <div className="space-y-2 md:hidden">
+                {activityList.map((ev, idx) => (
+                  <div key={`${ev.occurred_at}-${idx}`} className="rounded-xl border border-outline-variant/70 p-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-on-surface">
+                        {sanitizeSensitiveText(ev.user || t('common.unknown'))}
+                        {ev.target_user && ev.target_user !== ev.user ? ` -> ${sanitizeSensitiveText(ev.target_user)}` : ''}
+                      </span>
+                      <Badge variant={ev.result === 'ok' ? 'ok' : ev.result === 'failed' || ev.result === 'denied' ? 'critical' : 'default'}>
+                        {ev.kind}{ev.result ? ` / ${ev.result}` : ''}
+                      </Badge>
+                    </div>
+                    {ev.command && <div className="break-all font-mono text-[11px] leading-5 text-on-surface">{sanitizeSensitiveText(ev.command)}</div>}
+                    <div className="text-[10px] text-on-surface-variant">{formatDateTime(ev.occurred_at)} · {ev.source || 'node'}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-outline-variant text-[11px] uppercase tracking-wider text-on-surface-variant">
+                      <th className="py-2.5 px-3">{t('nodes.activityWhen')}</th>
+                      <th className="py-2.5 px-3">{t('nodes.activityUser')}</th>
+                      <th className="py-2.5 px-3">{t('nodes.activityCommand')}</th>
+                      <th className="py-2.5 px-3">{t('nodes.activityType')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant/70 text-xs">
+                    {activityList.map((ev, idx) => (
+                      <tr key={`${ev.occurred_at}-${idx}`} className="align-top hover:bg-surface-container-low/70">
+                        <td className="py-2.5 px-3 whitespace-nowrap text-[11px] text-on-surface-variant">
+                          {formatDateTime(ev.occurred_at)}
+                          <div className="text-[10px]">{ev.source || 'node'}</div>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-on-surface">
+                          {sanitizeSensitiveText(ev.user || t('common.unknown'))}
+                          {ev.target_user && ev.target_user !== ev.user && (
+                            <span className="block text-[10px] text-on-surface-variant">{'-> '}{sanitizeSensitiveText(ev.target_user)}</span>
+                          )}
+                          {ev.workdir && <span className="block text-[10px] font-normal text-on-surface-variant">{sanitizeSensitiveText(ev.workdir)}</span>}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-on-surface break-all max-w-[32rem]">{sanitizeSensitiveText(ev.command || '-')}</td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <Badge variant={ev.result === 'ok' ? 'ok' : ev.result === 'failed' || ev.result === 'denied' ? 'critical' : 'default'}>
+                            {ev.kind}{ev.result ? ` / ${ev.result}` : ''}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
 
         <section className="space-y-3 py-5">
           <div className="flex items-center gap-2">

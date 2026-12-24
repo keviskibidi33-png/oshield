@@ -186,6 +186,8 @@ type Store interface {
 	TouchNodeHeartbeat(ctx context.Context, nodeID, version, mode string, allowlistJSON []byte) error
 	UpdateNodeTelemetry(ctx context.Context, nodeID string, telemetry NodeTelemetry) error
 	GetNode(ctx context.Context, nodeID string) (Node, bool, error)
+	UpsertActivityEvents(ctx context.Context, nodeID string, events []ActivityEvent) error
+	ListActivityEvents(ctx context.Context, filter ActivityFilter) ([]ActivityEvent, error)
 	GetIncident(ctx context.Context, id string) (Incident, bool, error)
 	UpsertIncidentByFingerprint(ctx context.Context, inc Incident) (Incident, bool, error)
 	UpdateIncidentDiagnosis(ctx context.Context, inc Incident) error
@@ -242,6 +244,37 @@ type Store interface {
 	// AI Settings
 	GetAISettings(ctx context.Context) (AISettingsRecord, bool, error)
 	UpsertAISettings(ctx context.Context, rec AISettingsRecord) error
+}
+
+// ActivityEvent is a sanitized command/login/session event mapped to a node user.
+type ActivityEvent struct {
+	NodeID     string    `json:"node_id,omitempty"`
+	OccurredAt time.Time `json:"occurred_at"`
+	User       string    `json:"user,omitempty"`
+	TargetUser string    `json:"target_user,omitempty"`
+	Command    string    `json:"command,omitempty"`
+	Kind       string    `json:"kind"`
+	Result     string    `json:"result,omitempty"`
+	Source     string    `json:"source,omitempty"`
+	TTY        string    `json:"tty,omitempty"`
+	Workdir    string    `json:"workdir,omitempty"`
+}
+
+// ActivityTelemetry is the bounded activity payload reported by an agent.
+type ActivityTelemetry struct {
+	Source      string          `json:"source,omitempty"`
+	Since       string          `json:"since,omitempty"`
+	CollectedAt time.Time       `json:"collected_at,omitempty"`
+	Events      []ActivityEvent `json:"events,omitempty"`
+}
+
+// ActivityFilter restricts activity history queries.
+type ActivityFilter struct {
+	NodeID string
+	User   string
+	Query  string
+	Kind   string
+	Limit  int
 }
 
 // Automation is a scheduled read-only AI audit owned by the operator.
@@ -378,6 +411,8 @@ type MemoryStore struct {
 	chatProposals  map[string]ChatProposal
 	automations    map[string]Automation
 	automationRuns map[string]AutomationRun
+	activityEvents []ActivityEvent
+	activitySeen   map[string]struct{}
 	aiSettings     *AISettingsRecord
 	audit          []AuditEntry
 }
@@ -401,6 +436,8 @@ func NewMemoryStore() *MemoryStore {
 		chatProposals:  make(map[string]ChatProposal),
 		automations:    make(map[string]Automation),
 		automationRuns: make(map[string]AutomationRun),
+		activityEvents: make([]ActivityEvent, 0),
+		activitySeen:   make(map[string]struct{}),
 		aiSettings:     nil,
 		audit:          make([]AuditEntry, 0),
 	}

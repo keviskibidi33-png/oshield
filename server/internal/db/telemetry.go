@@ -93,6 +93,7 @@ type NodeTelemetry struct {
 	SystemState       string                 `json:"system_state,omitempty"`
 	PVE               *PVEStatusTelemetry    `json:"pve,omitempty"`
 	Docker            *DockerStatusTelemetry `json:"docker,omitempty"`
+	Activity          *ActivityTelemetry     `json:"activity,omitempty"`
 }
 
 // NormalizeNodeTelemetry bounds and sanitizes agent-reported telemetry before persistence or API exposure.
@@ -314,6 +315,58 @@ func NormalizeNodeTelemetry(t NodeTelemetry) NodeTelemetry {
 		}
 		if len(docker.Projects) > 0 || len(docker.Containers) > 0 {
 			out.Docker = docker
+		}
+	}
+
+	if t.Activity != nil {
+		activity := &ActivityTelemetry{
+			Source:      sanitizeTelemetryText(t.Activity.Source, 48),
+			Since:       sanitizeTelemetryText(t.Activity.Since, 48),
+			CollectedAt: t.Activity.CollectedAt.UTC(),
+		}
+		for _, ev := range t.Activity.Events {
+			if len(activity.Events) >= 80 {
+				break
+			}
+			if ev.OccurredAt.IsZero() {
+				continue
+			}
+			occurred := ev.OccurredAt.UTC()
+			if occurred.After(now.Add(5 * time.Minute)) {
+				occurred = now
+			}
+			kind := strings.ToLower(strings.TrimSpace(ev.Kind))
+			switch kind {
+			case "command", "session", "auth", "privilege_denied", "audit", "log":
+			default:
+				kind = "log"
+			}
+			result := strings.ToLower(strings.TrimSpace(ev.Result))
+			switch result {
+			case "ok", "failed", "denied", "unknown":
+			default:
+				result = "unknown"
+			}
+			user := sanitizeTelemetryText(ev.User, 64)
+			target := sanitizeTelemetryText(ev.TargetUser, 64)
+			command := sanitizeTelemetryText(ev.Command, 400)
+			if user == "" && target == "" && command == "" {
+				continue
+			}
+			activity.Events = append(activity.Events, ActivityEvent{
+				OccurredAt: occurred,
+				User:       user,
+				TargetUser: target,
+				Command:    command,
+				Kind:       kind,
+				Result:     result,
+				Source:     sanitizeTelemetryText(ev.Source, 32),
+				TTY:        sanitizeTelemetryText(ev.TTY, 64),
+				Workdir:    sanitizeTelemetryText(ev.Workdir, 128),
+			})
+		}
+		if len(activity.Events) > 0 {
+			out.Activity = activity
 		}
 	}
 	return out

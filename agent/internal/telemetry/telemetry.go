@@ -74,6 +74,27 @@ type DockerContainer struct {
 	CoolifyService  string   `json:"coolify_service,omitempty"`
 }
 
+// ActivityEvent is a sanitized read-only privileged command/login event observed on a node.
+type ActivityEvent struct {
+	OccurredAt time.Time `json:"occurred_at"`
+	User       string    `json:"user,omitempty"`
+	TargetUser string    `json:"target_user,omitempty"`
+	Command    string    `json:"command,omitempty"`
+	Kind       string    `json:"kind"`
+	Result     string    `json:"result,omitempty"`
+	Source     string    `json:"source,omitempty"`
+	TTY        string    `json:"tty,omitempty"`
+	Workdir    string    `json:"workdir,omitempty"`
+}
+
+// ActivityStatus holds bounded recent activity parsed from read-only host logs.
+type ActivityStatus struct {
+	Source      string          `json:"source,omitempty"`
+	Since       string          `json:"since,omitempty"`
+	CollectedAt time.Time       `json:"collected_at"`
+	Events      []ActivityEvent `json:"events,omitempty"`
+}
+
 // DockerStatus holds the bounded Docker container and Compose project inventory.
 type DockerStatus struct {
 	Projects   []string          `json:"projects,omitempty"`
@@ -100,6 +121,7 @@ type Snapshot struct {
 	SystemState       string               `json:"system_state,omitempty"`
 	PVE               *PVEStatus           `json:"pve,omitempty"`
 	Docker            *DockerStatus        `json:"docker,omitempty"`
+	Activity          *ActivityStatus      `json:"activity,omitempty"`
 }
 
 // CommandRunner abstracts read-only systemctl calls for tests.
@@ -125,6 +147,10 @@ type Collector struct {
 	prevTotal      uint64
 	prevIdle       uint64
 	hasPrevStat    bool
+	activitySince  string
+	activityMu     sync.Mutex
+	activityCache  *ActivityStatus
+	activityAt     time.Time
 }
 
 // NewCollector creates a read-only telemetry collector for the provided disk paths.
@@ -153,6 +179,18 @@ func (c *Collector) EnablePVE(tokenFile, apiURL, caFile string) {
 // EnableDocker attaches a read-only Docker socket proxy inventory collector.
 func (c *Collector) EnableDocker(proxyURL string) {
 	c.dockerProxyURL = strings.TrimRight(strings.TrimSpace(proxyURL), "/")
+}
+
+// EnableActivity attaches the read-only historical command/activity collector.
+func (c *Collector) EnableActivity(since string) {
+	since = strings.TrimSpace(since)
+	if len(since) > 64 || strings.ContainsAny(since, "\r\n") {
+		since = ""
+	}
+	if since == "" {
+		since = "7 days ago"
+	}
+	c.activitySince = since
 }
 
 // Collect returns a fresh snapshot of host telemetry. Failures are omitted field-by-field.
@@ -205,6 +243,9 @@ func (c *Collector) Collect() Snapshot {
 		if docker := collectDockerStatus(context.Background(), c.dockerProxyURL); docker != nil {
 			s.Docker = docker
 		}
+	}
+	if c.activitySince != "" {
+		s.Activity = c.collectActivity()
 	}
 	return s
 }

@@ -153,7 +153,14 @@
     "openNode": "Open node",
     "guestName": "Name",
     "coolifyApp": "Coolify app",
-    "coolifyProject": "Coolify project"
+    "coolifyProject": "Coolify project",
+    "activityTitle": "Recent system activity",
+    "activitySubtitle": "Read-only commands and sessions · last 7 days",
+    "activityEmpty": "No command or login activity recorded yet.",
+    "activityWhen": "When",
+    "activityUser": "User",
+    "activityCommand": "Executed command",
+    "activityType": "Type / result"
   },
   "logs": {
     "title": "Incidents & Triage",

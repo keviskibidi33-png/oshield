@@ -61,6 +61,7 @@ func RegisterRoutes(mux *http.ServeMux, api *ServerAPI) {
 	mux.HandleFunc("GET /v1/nodes", chain(api.ListNodes, cors, requireAnyUser))
 	mux.HandleFunc("POST /v1/nodes/{id}/token", chain(api.IssueNodeToken, cors, requireOwner))
 	mux.HandleFunc("GET /v1/incidents", chain(api.ListIncidents, cors, requireAnyUser))
+	mux.HandleFunc("GET /v1/activity", chain(api.ListActivity, cors, requireAnyUser))
 	mux.HandleFunc("PUT /v1/incidents/{id}", chain(api.UpdateIncidentStatus, cors, maxBody, requireOwner))
 	mux.HandleFunc("PUT /v1/incidents/{id}/team", chain(api.AssignIncidentToTeam, cors, maxBody, requireOwner))
 	mux.HandleFunc("POST /v1/incidents/{id}/rediagnose", chain(api.RediagnoseIncident, cors, requireOwner))

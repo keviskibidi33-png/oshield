@@ -21,12 +21,13 @@ type Config struct {
 	PVETokenFile   string
 	PVEAPIURL      string
 	PVECAFile      string
+	ActivitySince  string
 }
 
 // LoadConfig merges configuration from environment variables and command line flags.
 func LoadConfig() *Config {
 	cfg := &Config{
-		AgentVersion: "0.7.0",
+		AgentVersion: "0.8.0",
 	}
 
 	tokenFlag := flag.String("token", "", "OzyShield Client Token")
@@ -85,6 +86,7 @@ func LoadConfig() *Config {
 	cfg.PVETokenFile = getEnvOr("OZY_PVE_TOKEN_FILE", "/etc/ozyshield/pve-audit.token")
 	cfg.PVEAPIURL = getEnvOr("OZY_PVE_API_URL", "https://127.0.0.1:8006")
 	cfg.PVECAFile = getEnvOr("OZY_PVE_CA_FILE", "/etc/ozyshield/pve-root-ca.pem")
+	cfg.ActivitySince = getEnvOr("OZY_ACTIVITY_SINCE", "7 days ago")
 
 	return cfg
 }

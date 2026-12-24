@@ -61,12 +61,25 @@ type SnapCoolifyApp struct {
 	ContainerPresent bool   `json:"container_present"`
 }
 
+// SnapActivity is a sanitized historical command/login event for AI context.
+type SnapActivity struct {
+	OccurredAt string `json:"occurred_at"`
+	NodeID     string `json:"node_id"`
+	User       string `json:"user,omitempty"`
+	TargetUser string `json:"target_user,omitempty"`
+	Command    string `json:"command,omitempty"`
+	Kind       string `json:"kind"`
+	Result     string `json:"result,omitempty"`
+	Source     string `json:"source,omitempty"`
+}
+
 // InfrastructureSnapshot holds sanitized live cluster state for proactive AI chat.
 type InfrastructureSnapshot struct {
 	RawXML          string
 	Allowlists      map[string]catalog.NodeAllowlist
 	Nodes           []SnapNode
 	RecentAudit     []SnapAudit
+	RecentActivity  []SnapActivity
 	CoolifyApps     []SnapCoolifyApp
 	ActiveIncidents []SnapIncidentSummary
 	NodesTotal      int
@@ -79,6 +92,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 	nodes, _ := store.ListNodes()
 	incidents, _ := store.ListIncidents()
 	audits, _ := store.ListAuditLogs(ctx, 15)
+	activities, _ := store.ListActivityEvents(ctx, db.ActivityFilter{NodeID: nodeFilter, Limit: 30})
 
 	now := time.Now().UTC()
 	allowlists := make(map[string]catalog.NodeAllowlist)
@@ -173,11 +187,26 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		})
 	}
 
+	var snapActivities []SnapActivity
+	for _, item := range activities {
+		snapActivities = append(snapActivities, SnapActivity{
+			OccurredAt: item.OccurredAt.UTC().Format(time.RFC3339),
+			NodeID:     sanitizeSnapText(item.NodeID, 64),
+			User:       sanitizeSnapText(item.User, 64),
+			TargetUser: sanitizeSnapText(item.TargetUser, 64),
+			Command:    sanitizeSnapText(item.Command, 400),
+			Kind:       sanitizeSnapText(item.Kind, 32),
+			Result:     sanitizeSnapText(item.Result, 16),
+			Source:     sanitizeSnapText(item.Source, 32),
+		})
+	}
+
 	payload, _ := json.Marshal(map[string]interface{}{
 		"generated_at":     now.Format(time.RFC3339),
 		"nodes":            snapNodes,
 		"active_incidents": activeIncs,
 		"recent_audit":     snapAudits,
+		"recent_activity":  snapActivities,
 	})
 	rawStr := string(payload)
 	if len(rawStr) > maxSnapshotBytes-64 {
@@ -189,6 +218,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		Allowlists:      allowlists,
 		Nodes:           snapNodes,
 		RecentAudit:     snapAudits,
+		RecentActivity:  snapActivities,
 		ActiveIncidents: activeIncs,
 		NodesTotal:      len(snapNodes),
 		NodesOnline:     onlineCount,

@@ -44,9 +44,15 @@ func (api *ServerAPI) Heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Telemetry != nil {
-		if err := api.Store.UpdateNodeTelemetry(r.Context(), p.NodeID, *p.Telemetry); err != nil {
+		normalized := db.NormalizeNodeTelemetry(*p.Telemetry)
+		if err := api.Store.UpdateNodeTelemetry(r.Context(), p.NodeID, normalized); err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "failed to record telemetry")
 			return
+		}
+		if normalized.Activity != nil && len(normalized.Activity.Events) > 0 {
+			if err := api.Store.UpsertActivityEvents(r.Context(), p.NodeID, normalized.Activity.Events); err != nil {
+				slog.Warn("failed to store node activity events", "node_id", p.NodeID, "error", err)
+			}
 		}
 	}
 
