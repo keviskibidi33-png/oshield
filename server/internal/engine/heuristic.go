@@ -60,6 +60,18 @@ func (HeuristicDiagnoser) Diagnose(_ context.Context, in IncidentContext) (Diagn
 			ActionID:   &act,
 			Params:     map[string]string{},
 		}
+	case "pve_probe_failed":
+		diag = Diagnosis{
+			Cause:    fmt.Sprintf("No se pudo consultar el estado de la VM %s en Proxmox tras varios intentos; el estado real es desconocido y no hay evidencia de que esté detenida.", in.Resource),
+			Evidence: evidence,
+			Plan: []string{
+				fmt.Sprintf("Verificar en el nodo pve que 'qm status %s' responda y revisar carga, memoria disponible y latencia del host.", in.Resource),
+				"No proponer ni aprobar vm.start hasta confirmar con una consulta exitosa que la VM está detenida.",
+				fmt.Sprintf("Revisar logs de pve-cluster y qemu-server para la VM %s y repetir la verificación en solo lectura.", in.Resource),
+			},
+			Confidence: 0.40,
+			ManualOnly: true,
+		}
 	case "vm_down":
 		act := "vm.start"
 		diag = Diagnosis{

@@ -43,8 +43,9 @@ func (api *ServerAPI) Heartbeat(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusInternalServerError, "failed to record heartbeat")
 		return
 	}
+	var normalized db.NodeTelemetry
 	if p.Telemetry != nil {
-		normalized := db.NormalizeNodeTelemetry(*p.Telemetry)
+		normalized = db.NormalizeNodeTelemetry(*p.Telemetry)
 		if err := api.Store.UpdateNodeTelemetry(r.Context(), p.NodeID, normalized); err != nil {
 			writeAPIError(w, http.StatusInternalServerError, "failed to record telemetry")
 			return
@@ -55,6 +56,7 @@ func (api *ServerAPI) Heartbeat(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	api.reconcileNodeIncidents(r.Context(), p.NodeID, normalized)
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

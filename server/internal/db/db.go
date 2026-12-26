@@ -42,6 +42,7 @@ type Incident struct {
 	ManualOnly     bool              `json:"manual_only"`
 	Status         string            `json:"status"`
 	AttemptCount   int               `json:"attempt_count,omitempty"`
+	Occurrences    int               `json:"occurrences,omitempty"`
 	AssignedTeam   string            `json:"assigned_team"`
 	Timestamp      time.Time         `json:"timestamp"`
 }
@@ -64,7 +65,7 @@ type DeviceRecord struct {
 // IsIncidentClosed reports whether an incident status is terminal and must not receive new approvals or proposals.
 func IsIncidentClosed(status string) bool {
 	switch status {
-	case "resolved", "rejected", "annulled":
+	case "resolved", "rejected", "annulled", "cancelled":
 		return true
 	default:
 		return false
@@ -482,6 +483,9 @@ func (ms *MemoryStore) AddIncident(inc Incident) (Incident, error) {
 	if inc.Timestamp.IsZero() {
 		inc.Timestamp = time.Now()
 	}
+	if inc.Occurrences <= 0 {
+		inc.Occurrences = 1
+	}
 	ms.incidents = append([]Incident{inc}, ms.incidents...)
 	return inc, nil
 }
@@ -679,13 +683,20 @@ func (ms *MemoryStore) UpsertIncidentByFingerprint(_ context.Context, inc Incide
 	if inc.Timestamp.IsZero() {
 		inc.Timestamp = time.Now().UTC()
 	}
+	if inc.Occurrences <= 0 {
+		inc.Occurrences = 1
+	}
 	if inc.Fingerprint != "" {
 		for i, existing := range ms.incidents {
-			if existing.Fingerprint == inc.Fingerprint && existing.Status != "resolved" && existing.Status != "annulled" {
+			if existing.Fingerprint == inc.Fingerprint && !IsIncidentClosed(existing.Status) {
 				if inc.ContextLogs != "" {
 					ms.incidents[i].ContextLogs = inc.ContextLogs
 				}
 				ms.incidents[i].LogLine = inc.LogLine
+				if ms.incidents[i].Occurrences <= 0 {
+					ms.incidents[i].Occurrences = 1
+				}
+				ms.incidents[i].Occurrences++
 				return ms.incidents[i], false, nil
 			}
 		}

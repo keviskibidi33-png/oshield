@@ -26,6 +26,7 @@ import (
 	"github.com/ozyshield/ozyshield-agent/internal/trust"
 	"github.com/ozyshield/ozyshield-agent/internal/watch"
 	"github.com/ozyshield/ozyshield-shared/catalog"
+	"github.com/ozyshield/ozyshield-shared/logsig"
 )
 
 func main() {
@@ -215,16 +216,7 @@ func runWatchers(
 }
 
 func isActionableError(content string) bool {
-	lower := strings.ToLower(content)
-	// Structured warnings/info often embed an error="..." field; they are not incidents.
-	if strings.Contains(lower, "level=warning") || strings.Contains(lower, "level=info") || strings.Contains(lower, "level=debug") {
-		return false
-	}
-	if strings.Contains(lower, "healthcheck failed") || strings.Contains(lower, "failed check for fsverity support") {
-		return false
-	}
-	upper := strings.ToUpper(content)
-	return strings.Contains(upper, "ERROR") || strings.Contains(upper, "CRITICAL") || strings.Contains(upper, "FATAL")
+	return logsig.Actionable(content)
 }
 
 func inferService(path string) string {

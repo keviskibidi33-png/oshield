@@ -20,6 +20,7 @@ import (
 	"github.com/ozyshield/ozyshield-server/internal/notify"
 	"github.com/ozyshield/ozyshield-server/internal/remediation"
 	"github.com/ozyshield/ozyshield-shared/catalog"
+	"github.com/ozyshield/ozyshield-shared/logsig"
 )
 
 // ServerAPI encapsulates the store, auth token manager, diagnoser, assistant, remediation service, and cache.
@@ -251,32 +252,69 @@ func (api *ServerAPI) IngestTelemetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	diag, found := api.Cache.Get(payload.LogLine)
-	if !found {
-		slog.Info("diagnostics cache miss", "node_id", payload.NodeID, "service", payload.Service)
-		diag = engine.AnalyzeLog(payload.LogLine, payload.Service)
-		api.Cache.Set(payload.LogLine, diag)
+	if !logsig.Actionable(payload.LogLine) {
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored", "reason": "non-actionable log noise"})
+		return
+	}
+	service := strings.TrimSpace(payload.Service)
+	if service == "" {
+		service = "system"
+	}
+	if payload.Timestamp.IsZero() {
+		payload.Timestamp = time.Now().UTC()
+	}
+	signature := logsig.Signature(service, payload.LogLine)
+	var nodeAllowlist catalog.NodeAllowlist
+	if node, ok, _ := api.Store.GetNode(r.Context(), payload.NodeID); ok {
+		nodeAllowlist = engine.ResolveNodeAllowlist(payload.NodeID, node.Allowlist)
+	} else {
+		nodeAllowlist = catalog.NodeAllowlist{NodeID: payload.NodeID}
+	}
+	diag, err := engine.HeuristicDiagnoser{}.Diagnose(r.Context(), engine.IncidentContext{
+		NodeID:    payload.NodeID,
+		Kind:      "log",
+		Resource:  signature,
+		Service:   service,
+		LogLine:   payload.LogLine,
+		Allowlist: nodeAllowlist,
+	})
+	if err != nil {
+		diag = engine.Diagnosis{
+			Cause:      "Log de error detectado; la causa raíz no está confirmada automáticamente.",
+			Plan:       []string{"Confirmar el contexto y el estado actual del servicio antes de concluir un fallo."},
+			ManualOnly: true,
+		}
 	}
 
 	incidentID := "inc_" + time.Now().UTC().Format("20060102150405") + "_" + strings.ToLower(payload.NodeID[:min(len(payload.NodeID), 4)])
 	incident := db.Incident{
-		ID:          incidentID,
-		NodeID:      payload.NodeID,
-		LogLine:     payload.LogLine,
-		Service:     payload.Service,
-		Diagnosis:   diag.Cause,
-		Remediation: []string{payload.LogLine},
-		Plan:        diag.Steps,
-		Status:      "critical",
-		Timestamp:   payload.Timestamp,
+		ID:             incidentID,
+		NodeID:         payload.NodeID,
+		Fingerprint:    payload.NodeID + ":log:" + signature,
+		Kind:           "log",
+		Resource:       signature,
+		LogLine:        payload.LogLine,
+		Service:        service,
+		Diagnosis:      diag.Cause,
+		Remediation:    append([]string{payload.LogLine}, diag.Evidence...),
+		Plan:           diag.Plan,
+		Verification:   diag.Verification,
+		ProposedAction: diag.ActionID,
+		ProposedParams: diag.Params,
+		ManualOnly:     diag.ManualOnly,
+		Status:         "critical",
+		Occurrences:    1,
+		Timestamp:      payload.Timestamp,
 	}
 
-	savedIncident, err := api.Store.AddIncident(incident)
+	savedIncident, created, err := api.Store.UpsertIncidentByFingerprint(r.Context(), incident)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "failed to save incident")
 		return
 	}
-
+	if !created {
+		slog.Info("log incident grouped", "incident_id", savedIncident.ID, "node_id", payload.NodeID, "signature", signature, "occurrences", savedIncident.Occurrences)
+	}
 	writeJSON(w, http.StatusAccepted, savedIncident)
 }
 

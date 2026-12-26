@@ -22,4 +22,14 @@ describe('Modal', () => {
 
     document.removeEventListener('keydown', parentKeyHandler)
   })
+
+  it('supports a wide modal for reports', () => {
+    render(
+      <Modal open onClose={() => {}} title="Report" size="2xl">
+        <p>Full report</p>
+      </Modal>
+    )
+
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-6xl')
+  })
 })

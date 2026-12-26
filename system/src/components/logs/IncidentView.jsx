@@ -233,7 +233,10 @@ export function IncidentView({ onOpenChat }) {
               <h1 className="text-lg md:text-xl font-bold font-mono text-on-surface">{incident.id}</h1>
               <Badge variant={statusVariant}>{incident.status}</Badge>
             </div>
-            <p className="text-xs text-on-surface-variant mt-0.5">{formatDateTime(incident.timestamp)}</p>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              {formatDateTime(incident.timestamp)}
+              {incident.occurrences > 1 ? ` · ${t('incident.groupedOccurrences', { count: incident.occurrences })}` : ''}
+            </p>
           </div>
         </div>
 

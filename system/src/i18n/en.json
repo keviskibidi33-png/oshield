@@ -217,7 +217,8 @@
     "planStepsCount": "{{count}} steps",
     "approvalQueued": "Approval signed. Showing agent execution in the assistant.",
     "copyLog": "Copy log",
-    "verificationTitle": "Expected success check"
+    "verificationTitle": "Expected success check",
+    "groupedOccurrences": "{{count}} grouped events"
   },
   "approval": {
     "manualOnly": "No automated catalog action applies. Follow the manual review steps.",

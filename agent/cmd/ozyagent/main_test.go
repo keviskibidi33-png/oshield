@@ -19,9 +19,19 @@ func TestIsActionableErrorIgnoresDockerdNoise(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "dockerd level error is actionable",
+			name: "transient docker copy stream noise is ignored",
 			line: `dockerd[989]: time="2026-12-23T04:16:22Z" level=error msg="copy stream failed" error="reading from a closed fifo" stream=stderr`,
+			want: false,
+		},
+		{
+			name: "docker daemon real error is actionable",
+			line: `dockerd[989]: time="2026-12-23T04:16:22Z" level=error msg="failed to start container" error="no space left on device"`,
 			want: true,
+		},
+		{
+			name: "qemu guest-exec command text is ignored",
+			line: `qemu-ga: info: guest-exec called: "bash -lc grep -Ei error /var/log/syslog"`,
+			want: false,
 		},
 		{
 			name: "critical log is actionable",

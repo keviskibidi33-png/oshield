@@ -4,6 +4,7 @@ import { usePolling } from '../../hooks/useApi'
 import { useI18n } from '../../contexts/I18nContext'
 import { Modal } from '../../components/shared/Modal'
 import { Badge } from '../../components/shared/Badge'
+import { FormattedMessage } from '../../components/shared/FormattedMessage'
 import { Toast } from '../../components/shared/Toast'
 import { sanitizeSensitiveText } from '../../lib/sanitize'
 
@@ -426,7 +427,7 @@ export function AutomationsView() {
         </form>
       </Modal>
 
-      <Modal open={Boolean(reports)} onClose={() => setReports(null)} title={reports?.automation ? `${t('automations.reportTitle')}: ${reports.automation.name}` : t('automations.reportTitle')}>
+      <Modal open={Boolean(reports)} onClose={() => setReports(null)} size="2xl" title={reports?.automation ? `${t('automations.reportTitle')}: ${reports.automation.name}` : t('automations.reportTitle')}>
         {reports && (
           <div className="space-y-4">
             {reports.loading ? (
@@ -446,7 +447,9 @@ export function AutomationsView() {
                     </div>
                     {latestRun.error && <p className="text-xs text-error">{sanitizeSensitiveText(latestRun.error)}</p>}
                     {latestRun.report && (
-                      <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-xl border border-outline-variant/70 bg-surface-container-low/50 p-3 text-xs leading-5 text-on-surface">{sanitizeSensitiveText(latestRun.report)}</pre>
+                      <div className="max-h-[56vh] overflow-y-auto rounded-xl border border-outline-variant/70 bg-surface-container-low/45 p-4 md:p-5">
+                        <FormattedMessage text={latestRun.report} />
+                      </div>
                     )}
                   </div>
                 )}

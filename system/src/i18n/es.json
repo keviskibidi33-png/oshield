@@ -217,7 +217,8 @@
     "planStepsCount": "{{count}} pasos",
     "approvalQueued": "Aprobación firmada. Mostrando la ejecución del agente en el asistente.",
     "copyLog": "Copiar log",
-    "verificationTitle": "Prueba de éxito esperada"
+    "verificationTitle": "Prueba de éxito esperada",
+    "groupedOccurrences": "{{count}} eventos agrupados"
   },
   "approval": {
     "manualOnly": "Sin acción automática del catálogo. Sigue los pasos de revisión manual.",

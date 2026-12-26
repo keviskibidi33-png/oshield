@@ -13,7 +13,7 @@ export function LogsView() {
   const navigate = useNavigate()
   const { t, formatRelativeTime } = useI18n()
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState('critical')
 
   const fetchIncidents = useCallback(() => api.get('/incidents'), [])
   const { data: incidents, loading, error, refetch } = usePolling(fetchIncidents, 5000)
@@ -159,7 +159,10 @@ export function LogsView() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge>
-                  <span className="text-[11px] text-on-surface-variant">{formatRelativeTime(inc.timestamp)}</span>
+                  <span className="text-[11px] text-on-surface-variant">
+                    {formatRelativeTime(inc.timestamp)}
+                    {inc.occurrences > 1 ? <span className="ml-1 font-mono text-primary">x{inc.occurrences}</span> : null}
+                  </span>
                 </div>
                 <div className="text-xs font-mono text-on-surface line-clamp-2">{sanitizeSensitiveText(inc.log_line)}</div>
                 <div className="text-[11px] text-on-surface-variant">{inc.node_id} · {inc.service}</div>
@@ -191,7 +194,10 @@ export function LogsView() {
                     <td className="py-3.5 px-5"><Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge></td>
                     <td className="py-3.5 px-4 font-mono text-xs text-on-surface">{inc.node_id}</td>
                     <td className="py-3.5 px-4 text-xs text-on-surface-variant">{inc.service}</td>
-                    <td className="py-3.5 px-4 font-mono text-xs text-on-surface max-w-md truncate">{sanitizeSensitiveText(inc.log_line)}</td>
+                    <td className="py-3.5 px-4 font-mono text-xs text-on-surface max-w-md truncate">
+                      <div className="truncate">{sanitizeSensitiveText(inc.log_line)}</div>
+                      {inc.occurrences > 1 && <div className="mt-0.5 text-[10px] font-sans text-primary">{t('incident.groupedOccurrences', { count: inc.occurrences })}</div>}
+                    </td>
                     <td className="py-3.5 px-5 text-right text-xs text-on-surface-variant">{formatRelativeTime(inc.timestamp)}</td>
                   </tr>
                 ))}

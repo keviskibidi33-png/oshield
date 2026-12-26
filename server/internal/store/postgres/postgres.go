@@ -179,15 +179,18 @@ func (s *Store) AddIncident(inc db.Incident) (db.Incident, error) {
 	if inc.Kind == "" {
 		inc.Kind = "log"
 	}
+	if inc.Occurrences <= 0 {
+		inc.Occurrences = 1
+	}
 	remJSON, err := json.Marshal(inc.Remediation)
 	if err != nil {
 		return inc, err
 	}
 	diagObjJSON := encodeIncidentDiagnosisMeta(inc)
 	_, err = s.pool.Exec(ctx, `
-		INSERT INTO incidents (id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
-	`, inc.ID, inc.NodeID, inc.Fingerprint, inc.Kind, inc.Resource, inc.LogLine, inc.ContextLogs, inc.Service, inc.Diagnosis, diagObjJSON, remJSON, inc.Status, inc.AttemptCount, inc.AssignedTeam, inc.Timestamp)
+		INSERT INTO incidents (id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, occurrences, assigned_team, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16)
+	`, inc.ID, inc.NodeID, inc.Fingerprint, inc.Kind, inc.Resource, inc.LogLine, inc.ContextLogs, inc.Service, inc.Diagnosis, diagObjJSON, remJSON, inc.Status, inc.AttemptCount, inc.Occurrences, inc.AssignedTeam, inc.Timestamp)
 	return inc, err
 }
 
@@ -197,7 +200,7 @@ func (s *Store) ListIncidents() ([]db.Incident, error) {
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
+		SELECT id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, occurrences, assigned_team, created_at
 		FROM incidents ORDER BY created_at DESC LIMIT 500
 	`)
 	if err != nil {
@@ -210,7 +213,7 @@ func (s *Store) ListIncidents() ([]db.Incident, error) {
 		var inc db.Incident
 		var diagObjJSON []byte
 		var remJSON []byte
-		if err := rows.Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp); err != nil {
+		if err := rows.Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.Occurrences, &inc.AssignedTeam, &inc.Timestamp); err != nil {
 			return nil, err
 		}
 		applyIncidentDiagnosisMeta(&inc, diagObjJSON)
@@ -231,8 +234,8 @@ func (s *Store) UpdateIncident(id string, status string) (db.Incident, error) {
 	err := s.pool.QueryRow(ctx, `
 		UPDATE incidents SET status = $2, updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
-	`, id, status).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp)
+		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, occurrences, assigned_team, created_at
+	`, id, status).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.Occurrences, &inc.AssignedTeam, &inc.Timestamp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inc, errors.New("incident not found")
 	}
@@ -255,8 +258,8 @@ func (s *Store) UpdateIncidentTeam(id string, team string) (db.Incident, error) 
 		    status = CASE WHEN status = 'critical' THEN 'acknowledged' ELSE status END,
 		    updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
-	`, id, team).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp)
+		RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, occurrences, assigned_team, created_at
+	`, id, team).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &diagObjJSON, &remJSON, &inc.Status, &inc.AttemptCount, &inc.Occurrences, &inc.AssignedTeam, &inc.Timestamp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inc, errors.New("incident not found")
 	}
@@ -432,6 +435,9 @@ func (s *Store) UpsertIncidentByFingerprint(ctx context.Context, inc db.Incident
 	if inc.Kind == "" {
 		inc.Kind = "log"
 	}
+	if inc.Occurrences <= 0 {
+		inc.Occurrences = 1
+	}
 	if inc.Fingerprint != "" {
 		var existing db.Incident
 		var diagObjJSON []byte
@@ -440,13 +446,14 @@ func (s *Store) UpsertIncidentByFingerprint(ctx context.Context, inc db.Incident
 			UPDATE incidents
 			SET log_line = $2,
 			    context_logs = CASE WHEN $3 <> '' THEN $3 ELSE context_logs END,
+			    occurrences = GREATEST(occurrences, 1) + 1,
 			    updated_at = NOW()
-			WHERE fingerprint = $1 AND status NOT IN ('resolved', 'annulled')
-			RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, assigned_team, created_at
+			WHERE fingerprint = $1 AND status NOT IN ('resolved', 'annulled', 'rejected', 'cancelled')
+			RETURNING id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, diagnosis_obj, remediation, status, attempt_count, occurrences, assigned_team, created_at
 		`, inc.Fingerprint, inc.LogLine, inc.ContextLogs).Scan(
 			&existing.ID, &existing.NodeID, &existing.Fingerprint, &existing.Kind, &existing.Resource,
 			&existing.LogLine, &existing.ContextLogs, &existing.Service, &existing.Diagnosis,
-			&diagObjJSON, &remJSON, &existing.Status, &existing.AttemptCount, &existing.AssignedTeam, &existing.Timestamp,
+			&diagObjJSON, &remJSON, &existing.Status, &existing.AttemptCount, &existing.Occurrences, &existing.AssignedTeam, &existing.Timestamp,
 		)
 		if err == nil {
 			applyIncidentDiagnosisMeta(&existing, diagObjJSON)

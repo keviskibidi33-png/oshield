@@ -60,7 +60,8 @@ export function DashboardView() {
   const nodesReady = Array.isArray(nodes)
   const incidentsReady = Array.isArray(incidents)
   const onlineCount = nodeList.filter((n) => isNodeOnline(n.last_seen)).length
-  const activeCount = incList.filter((i) => !CLOSED_INCIDENT_STATUSES.has(i.status)).length
+  const activeIncidents = incList.filter((i) => !CLOSED_INCIDENT_STATUSES.has(i.status))
+  const activeCount = activeIncidents.length
   const resolvedCount = incList.filter((i) => i.status === 'resolved').length
   const healthPct = nodeList.length > 0 ? Math.round((onlineCount / nodeList.length) * 100) : null
 
@@ -262,17 +263,17 @@ export function DashboardView() {
               <span className="material-symbols-outlined text-primary text-[20px]">security</span>
               <h2 className="text-sm font-semibold text-on-surface">{t('dashboard.securityPulse')}</h2>
             </div>
-            <span className="text-xs text-on-surface-variant">{t('dashboard.eventsCount', { count: incList.length })}</span>
+            <span className="text-xs text-on-surface-variant">{t('dashboard.eventsCount', { count: activeCount })}</span>
           </div>
 
-          {incList.length === 0 && incidentsReady ? (
+          {activeIncidents.length === 0 && incidentsReady ? (
             <div className="py-10 flex flex-col items-center text-center gap-2 text-on-surface-variant">
               <span className="material-symbols-outlined text-success text-[32px]">verified_user</span>
               <p className="text-xs">{t('dashboard.noEvents')}</p>
             </div>
-          ) : incList.length > 0 ? (
+          ) : activeIncidents.length > 0 ? (
             <div className="space-y-3">
-              {incList.slice(0, 5).map((inc) => (
+              {activeIncidents.slice(0, 5).map((inc) => (
                 <button
                   key={inc.id}
                   type="button"
@@ -281,7 +282,10 @@ export function DashboardView() {
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <Badge variant={incidentStatusVariant(inc.status)}>{inc.status}</Badge>
-                    <span className="text-[11px] text-on-surface-variant">{formatRelativeTime(inc.timestamp)}</span>
+                    <span className="text-[11px] text-on-surface-variant">
+                      {formatRelativeTime(inc.timestamp)}
+                      {inc.occurrences > 1 ? <span className="ml-1 font-mono text-primary">x{inc.occurrences}</span> : null}
+                    </span>
                   </div>
                   <div className="text-xs font-mono text-on-surface truncate">{inc.node_id} · {inc.service}</div>
                   <div className="text-[11px] text-on-surface-variant truncate mt-0.5">{sanitizeSensitiveText(inc.log_line)}</div>

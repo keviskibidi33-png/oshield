@@ -28,6 +28,7 @@ type SnapIncidentSummary struct {
 	ProposedParams map[string]string `json:"proposed_params,omitempty"`
 	Risk           string            `json:"risk,omitempty"`
 	ManualOnly     bool              `json:"manual_only,omitempty"`
+	Occurrences    int               `json:"occurrences,omitempty"`
 	LogLine        string            `json:"log_line"`
 }
 
@@ -156,6 +157,10 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 		for k, v := range inc.ProposedParams {
 			sanitizedParams[sanitizeSnapText(k, 48)] = sanitizeSnapText(v, 128)
 		}
+		occurrences := inc.Occurrences
+		if occurrences <= 0 {
+			occurrences = 1
+		}
 		activeIncs = append(activeIncs, SnapIncidentSummary{
 			ID:             inc.ID,
 			NodeID:         sanitizeSnapText(inc.NodeID, 64),
@@ -171,6 +176,7 @@ func BuildInfrastructureSnapshot(ctx context.Context, store db.Store, nodeFilter
 			ProposedParams: sanitizedParams,
 			Risk:           risk,
 			ManualOnly:     inc.ManualOnly,
+			Occurrences:    occurrences,
 			LogLine:        sanitizeSnapText(inc.LogLine, 200),
 		})
 		if len(activeIncs) >= 15 {

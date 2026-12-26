@@ -59,6 +59,7 @@ type IncidentFeedback struct {
 	ProposedAction string            `json:"proposed_action,omitempty"`
 	Risk           string            `json:"risk,omitempty"`
 	Params         map[string]string `json:"params,omitempty"`
+	Occurrences    int               `json:"occurrences,omitempty"`
 }
 
 // AuditHighlight is a recent audit event surfaced as a highlighted chat reference.
@@ -313,6 +314,7 @@ func ValidateAndClampReply(reply ChatReply, snap InfrastructureSnapshot) ChatRep
 		if strings.TrimSpace(item.Diagnosis) == "" {
 			item.Diagnosis = inc.Diagnosis
 		}
+		item.Occurrences = inc.Occurrences
 		item.NodeID = sanitizeSnapText(item.NodeID, 64)
 		item.Service = sanitizeSnapText(item.Service, 32)
 		item.Status = sanitizeSnapText(item.Status, 32)
@@ -1246,6 +1248,9 @@ func (HeuristicAssistant) Chat(_ context.Context, req ChatRequest) (ChatReply, e
 	var details []string
 	for _, item := range feedback {
 		line := fmt.Sprintf("• [%s · %s] (%s) %s", item.NodeID, item.Service, item.Status, item.Diagnosis)
+		if item.Occurrences > 1 {
+			line += fmt.Sprintf(" (x%d)", item.Occurrences)
+		}
 		if len(item.Plan) > 0 {
 			if isEn {
 				line += fmt.Sprintf("\n  Plan: %s", strings.Join(item.Plan, " | "))
@@ -1255,7 +1260,7 @@ func (HeuristicAssistant) Chat(_ context.Context, req ChatRequest) (ChatReply, e
 		}
 		details = append(details, line)
 	}
-	msg := fmt.Sprintf("Hay %d incidentes activos y %d/%d nodos en línea. Este es el diagnóstico y plan sugerido:\n\n%s",
+	msg := fmt.Sprintf("Hay %d incidentes activos y %d/%d nodos en línea. Este es el estado detectado y el plan sugerido (requiere verificación):\n\n%s",
 		s.ActiveIncCount, s.NodesOnline, s.NodesTotal, strings.Join(details, "\n\n"))
 	tips := []string{}
 	if len(proposed) > 0 {
@@ -1279,7 +1284,7 @@ func (HeuristicAssistant) Chat(_ context.Context, req ChatRequest) (ChatReply, e
 		}
 	}
 	if isEn {
-		msg = fmt.Sprintf("There are %d active incidents and %d/%d nodes online. Here is the diagnosis and suggested plan:\n\n%s",
+		msg = fmt.Sprintf("There are %d active incidents and %d/%d nodes online. This is the detected state and suggested plan (verification required):\n\n%s",
 			s.ActiveIncCount, s.NodesOnline, s.NodesTotal, strings.Join(details, "\n\n"))
 	}
 	return ValidateAndClampReply(ChatReply{
@@ -1330,12 +1335,13 @@ func buildHeuristicIncidentFeedback(s InfrastructureSnapshot, isEn bool) ([]Inci
 			evidence = append(evidence, inc.LogLine)
 		}
 		item := IncidentFeedback{
-			IncidentID: inc.ID,
-			NodeID:     inc.NodeID,
-			Service:    inc.Service,
-			Status:     inc.Status,
-			Diagnosis:  diagnosis,
-			Evidence:   evidence,
+			IncidentID:  inc.ID,
+			NodeID:      inc.NodeID,
+			Service:     inc.Service,
+			Status:      inc.Status,
+			Diagnosis:   diagnosis,
+			Evidence:    evidence,
+			Occurrences: inc.Occurrences,
 		}
 		if len(inc.Plan) > 0 {
 			item.Plan = append([]string(nil), inc.Plan...)

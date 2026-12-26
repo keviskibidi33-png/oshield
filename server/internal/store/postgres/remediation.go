@@ -35,9 +35,9 @@ func (s *Store) GetIncident(ctx context.Context, id string) (db.Incident, bool, 
 	var inc db.Incident
 	var remJSON, diagObjJSON []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, diagnosis_obj, status, attempt_count, assigned_team, created_at
+		SELECT id, node_id, fingerprint, kind, resource, log_line, context_logs, service, diagnosis, remediation, diagnosis_obj, status, attempt_count, occurrences, assigned_team, created_at
 		FROM incidents WHERE id = $1
-	`, id).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &remJSON, &diagObjJSON, &inc.Status, &inc.AttemptCount, &inc.AssignedTeam, &inc.Timestamp)
+	`, id).Scan(&inc.ID, &inc.NodeID, &inc.Fingerprint, &inc.Kind, &inc.Resource, &inc.LogLine, &inc.ContextLogs, &inc.Service, &inc.Diagnosis, &remJSON, &diagObjJSON, &inc.Status, &inc.AttemptCount, &inc.Occurrences, &inc.AssignedTeam, &inc.Timestamp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return inc, false, nil
 	}

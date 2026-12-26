@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -106,9 +107,23 @@ func TestDiskWatcherThresholdsAndHysteresis(t *testing.T) {
 func TestPVEWatcher(t *testing.T) {
 	w := NewPVEWatcher([]string{"100"})
 	w.runner = func(_ context.Context, name string, args ...string) ([]byte, error) {
-		return []byte("status: stopped\n"), nil
+		return nil, errors.New("signal: killed")
+	}
+	// A transient probe failure must not be reported as vm_down.
+	for i := 0; i < pveFailureThreshold-1; i++ {
+		if got := w.CheckOnce(context.Background()); len(got) != 0 {
+			t.Fatalf("probe failure %d should be retried, got %+v", i+1, got)
+		}
 	}
 	got := w.CheckOnce(context.Background())
+	if len(got) != 1 || got[0].Kind != "pve_probe_failed" || !strings.Contains(got[0].Summary, "desconocido") {
+		t.Fatalf("expected pve_probe_failed after repeated failures, got %+v", got)
+	}
+
+	w.runner = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		return []byte("status: stopped\n"), nil
+	}
+	got = w.CheckOnce(context.Background())
 	if len(got) != 1 || got[0].Kind != "vm_down" || !strings.Contains(got[0].Summary, "stopped") {
 		t.Fatalf("expected vm_down anomaly, got %+v", got)
 	}

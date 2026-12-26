@@ -219,13 +219,13 @@ func analyzeHeuristic(logLine string, service string) CachedDiagnosis {
 		}
 	}
 
-	// 5. Fallback Heuristics
+	// 5. Fallback determinista honesto: la alerta existe, la causa no está confirmada.
 	return CachedDiagnosis{
-		Cause: "Se ha detectado una advertencia o error en los logs de la infraestructura. La firma del evento no coincide con patrones conocidos del sistema.",
+		Cause: "Evento de log clasificado como error; los patrones automáticos no confirmaron la causa raíz.",
 		Steps: []string{
-			"Revisar el estado general de salud del servidor y del servicio relacionado.",
-			"Confirmar que no se hayan introducido cambios recientes de configuración o despliegues de código.",
-			"Consultar la documentación oficial de la aplicación que emitió el log para interpretar el mensaje.",
+			"Verificar en el nodo la hora, el servicio y el contexto completo del log antes de asumir un fallo.",
+			"Confirmar el estado actual del servicio o contenedor relacionado y si el evento se repite.",
+			"Si el servicio está sano y el evento fue transitorio, clasificarlo como ruido operativo; si persiste, escalar con evidencia concreta.",
 		},
 	}
 }

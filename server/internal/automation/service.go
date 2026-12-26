@@ -215,6 +215,9 @@ func (s *Service) execute(ctx context.Context, auto db.Automation, trigger strin
 	if report == "" {
 		report = "La automatización finalizó sin contenido en el informe."
 	}
+	if reply.Provider == "heuristic" {
+		report = "Nota de certeza: el modelo de IA no respondió o no está configurado; este informe se generó con reglas deterministas sobre telemetría en vivo. Los estados de nodos y contenedores son verificados; las alertas abiertas requieren confirmación antes de remediar.\n\n" + report
+	}
 	run.Status = "completed"
 	run.Report = truncate(report, 60000)
 	run.Summary = truncate(report, 700)
@@ -237,7 +240,10 @@ func buildInstruction(auto db.Automation) string {
 	return fmt.Sprintf(`Ejecuta esta auditoría programada de OzyShield en modo SOLO LECTURA.
 Genera un informe claro en español con secciones: Resumen ejecutivo, Hallazgos por nodo/proyecto, Auditoría reciente, Riesgos y Recomendaciones.
 Incluye datos concretos del snapshot real (métricas, contenedores, VMs, almacenamiento, eventos de auditoría y runbooks si aplican).
+Distingue hechos verificados en telemetría de hipótesis no confirmadas; no presentes alertas sin verificar como diagnóstico seguro.
+Agrupa eventos repetidos por nodo y firma; no repitas el mismo incidente. Si no hay incidentes activos verificados, dilo claramente y no inventes hallazgos críticos.
 No ejecutes acciones ni inventes datos. Si recomiendas una corrección, indícala como propuesta que requiere aprobación HITL.
+Do NOT use Unicode emojis anywhere in your response.
 Tarea programada: %s`, auto.Prompt)
 }
 
