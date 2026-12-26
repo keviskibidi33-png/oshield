@@ -314,6 +314,33 @@ Dejar OzyShield funcional de punta a punta para el servidor de Geofal:
   - Prueba de chat real: respondió con usuario `sysadmin`, comando vía `sudo`, resultado y fecha/hora desde el historial persistido, sin propuestas de remediación.
   - `agent go test ./...`, `server go test ./...` (incluye test de filtros `/v1/activity`), `system vitest` 19 archivos/47 pruebas y build Vite OK.
 
+## Calidad de incidentes, reportes e UI (2026-12-26)
+- Diagnóstico del ruido en producción:
+  - La ruta legada `POST /v1/telemetry` guardaba cada línea de `/var/log/syslog` como incidente nuevo sin huella ni deduplicación.
+  - El filtro del agente sólo reconocía `level=warning/info/debug`; dejaba pasar `qemu-ga: info`, avisos JSON de `ozyagent` y errores transitorios de `dockerd` (DNS del resolver, `http2 preface`, buildkit deadline, EOF de eventos, copy stream).
+  - `sin huella` impedía agrupar repeticiones; la UI mostraba 12+ incidentes críticos falsos y el reporte los repetía.
+  - El incidente PVE `vm_down` del 23/12 provino de un timeout de sondeo de 3 s (`signal: killed`) y quedó abierto aunque la VM 100 ya estaba `running`; el diagnóstico anterior especulaba OOM sin evidencia.
+- Agente `0.9.0`:
+  - Paquete compartido `shared/logsig`: clasifica ruido conocido y errores accionables; genera firmas estables para agrupar eventos equivalentes.
+  - `PVEWatcher` usa timeout de 10 s y 3 intentos antes de emitir `pve_probe_failed` (solo lectura, sin proponer `vm_start`); `vm_down` solo se emite si `qm status` responde que no está running.
+- Servidor:
+  - `POST /v1/telemetry` ignora ruido no accionable, calcula firma estable, agrupa por fingerprint (`node:log:firma`) y suma `occurrences`; migración `0008_incident_occurrences.sql`.
+  - Reconciliación en heartbeat: anula incidentes de log no accionables, resuelve `node_offline`, `vm_down`/`pve_probe_failed` y caídas Docker cuando la telemetría real confirma recuperación; registra eventos `incident.auto_*` en auditoría.
+  - Diagnóstico determinista honesto cuando no hay patrón confirmado; se eliminó la llamada externa heredada en la ingesta de logs.
+  - Automatizaciones: nota de certeza cuando el informe es determinista, prompt exige separar hechos verificados de hipótesis y agrupar repeticiones; conteo de hallazgos basado en la sección de hallazgos y sin contar negaciones como “no es crítico”.
+- UI:
+  - `Modal` admite tamaño (`2xl` = `max-w-6xl`) y scroll interno; el informe de automatización usa `FormattedMessage` (encabezados, listas, párrafos legibles).
+  - `LogsView` abre en `Activos`, muestra `xN` en incidentes agrupados y en `Todos` atenúa los anulados.
+  - El Pulso de Seguridad del dashboard solo lista incidentes activos; detalle de incidente muestra eventos agrupados.
+- Verificación real en producción:
+  - PVE: `qm status 100` = `running`; VM 100 y CT 101 activos; sin eventos OOM en `dmesg`/`journalctl -k`; RAM 25.2/31.4 GB con 6.2 GB disponibles y swap vacío. El incidente viejo era un falso positivo obsoleto de sondeo.
+  - Reconciliación automática: 14 incidentes de log anulados y 1 `vm_down` resuelto; **0 incidentes activos** de 15 históricos.
+  - Agentes `vm100` y `pve` actualizados a `0.9.0`; heartbeat y telemetría normales.
+  - Informe manual nuevo (16:52 UTC): informe IA completo de ~7 KB, `Hallazgos: 8 (críticos: 0)`, 0 incidentes activos; el run anterior en fallback indicó explícitamente “Nota de certeza” y “Todo en orden”.
+  - Playwright escritorio 1366x900: modal de informe 1152x828, contenido 1058 px, 13 encabezados y 9 listas formateadas, 0 errores de consola y sin overflow horizontal; móvil 390x844: modal 366 px, sin overflow; `/logs` activo vacío, `Todos` muestra 15 filas (14 anuladas atenuadas); dashboard en `/` muestra 00 activos y salud 100%.
+  - Pruebas: `shared go test ./...` (incluye `logsig`), `agent go test ./...`, `server go test ./...` (incluye filtrado/agrupación/reconciliación), `system vitest` 19 archivos/48 pruebas y build Vite OK.
+- Commits desplegados en `main` y `feat/hitl-remediation`: `a202ca5`, `6f22046`, `fdd497b` y `afc8f36` (producción en `afc8f36`). APK debug actualizada tras los cambios de UI.
+
 ## Notas de entorno
 - Windows, workspace `C:\Users\Lenovo\Documents\ozyshield`.
 - Tailscale local ve `pve` en `100.86.96.123`; `vm100` no aparece (Tailscale logged out).
