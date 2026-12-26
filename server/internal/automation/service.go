@@ -27,8 +27,8 @@ var ErrAlreadyRunning = errors.New("automation is already running")
 
 var (
 	numberedFindingRe  = regexp.MustCompile(`^\d+[.)]\s+\S`)
-	findingHeadingRe   = regexp.MustCompile(`(?i)^#{1,6}\s+.*(?:hallazgo|finding|detalle de hallazgo|detailed finding)`)
-	anyHeadingRe       = regexp.MustCompile(`^#{1,6}\s+`)
+	headingLineRe      = regexp.MustCompile(`^(#{1,6})\s+(.+)$`)
+	findingTitleRe     = regexp.MustCompile(`(?i)(?:hallazgo|finding)`)
 	findingMarkerRe    = regexp.MustCompile(`(?i)(?:^|\s|\*\*)(?:h-\d+\b|hallazgo\s*(?:#|n[°o]|\d)|finding\s*(?:#|\d))`)
 	criticalNegationRe = regexp.MustCompile(`(?i)\b(?:no\s+es\s+cr[ií]tic[oa]s?|no\s+cr[ií]tic[oa]s?|not\s+critical)\b`)
 	criticalFindingRe  = regexp.MustCompile(`(?i)\b(?:cr[ií]tic[oa]s?|critical|severidad\s+alta|high\s+severity|cve-\d{4}-\d+)\b`)
@@ -299,13 +299,24 @@ func reportFindingLines(report string) []string {
 	lines := strings.Split(report, "\n")
 	var sectionFindings []string
 	inFindingsSection := false
+	sectionLevel := 0
+	hasHeading := false
 	for _, raw := range lines {
 		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" {
 			continue
 		}
-		if anyHeadingRe.MatchString(trimmed) {
-			inFindingsSection = findingHeadingRe.MatchString(trimmed)
+		if m := headingLineRe.FindStringSubmatch(trimmed); len(m) == 3 {
+			hasHeading = true
+			level := len(m[1])
+			isFindingHeading := findingTitleRe.MatchString(m[2])
+			if inFindingsSection && level <= sectionLevel {
+				inFindingsSection = false
+			}
+			if isFindingHeading && !inFindingsSection {
+				inFindingsSection = true
+				sectionLevel = level
+			}
 			continue
 		}
 		if inFindingsSection && isListItem(trimmed) {
@@ -324,6 +335,9 @@ func reportFindingLines(report string) []string {
 	}
 	if len(marked) > 0 {
 		return marked
+	}
+	if hasHeading {
+		return nil
 	}
 	var allListItems []string
 	for _, raw := range lines {
