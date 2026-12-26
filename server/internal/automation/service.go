@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/smtp"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,8 @@ import (
 
 // ErrAlreadyRunning indicates an automation execution is still in progress.
 var ErrAlreadyRunning = errors.New("automation is already running")
+
+var numberedFindingRe = regexp.MustCompile(`^\d+[.)]\s+\S`)
 
 // SMTPConfig holds optional outbound email settings for automation reports.
 type SMTPConfig struct {
@@ -271,14 +274,11 @@ func countFindings(report string) int {
 	count := 0
 	for _, line := range strings.Split(report, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "• ") {
+		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "• ") || numberedFindingRe.MatchString(trimmed) {
 			count++
 		}
 	}
-	if count > 0 {
-		return count
-	}
-	return len(strings.Split(strings.TrimSpace(report), "\n"))
+	return count
 }
 
 func countCriticalFindings(report string) int {

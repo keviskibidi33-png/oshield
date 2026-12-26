@@ -15,6 +15,17 @@ func (stubAssistant) Chat(_ context.Context, req engine.ChatRequest) (engine.Cha
 	return engine.ChatReply{Reply: "Informe de auditoría: todo estable. Hallazgo crítico: revisar disco.", HealthStatus: "warning", PreventiveTips: []string{"Revisar disco"}}, nil
 }
 
+func TestCountFindingsIgnoresBlankAndNarrativeLines(t *testing.T) {
+	report := "Nota de certeza: sin hallazgos confirmados.\n\nTodo en orden: 2/2 nodos en línea y 0 incidentes activos.\n"
+	if got := countFindings(report); got != 0 {
+		t.Fatalf("expected 0 findings for clean narrative report, got %d", got)
+	}
+	listReport := "## Hallazgos\n- Uno\n- Dos\n1. Tres\n"
+	if got := countFindings(listReport); got != 3 {
+		t.Fatalf("expected 3 findings for bullet/numbered list, got %d", got)
+	}
+}
+
 func TestRunDueClaimsAndCompletesScheduledRun(t *testing.T) {
 	store := db.NewMemoryStore()
 	now := time.Date(2026, 12, 23, 17, 30, 0, 0, time.UTC)
