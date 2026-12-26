@@ -25,7 +25,14 @@ import (
 // ErrAlreadyRunning indicates an automation execution is still in progress.
 var ErrAlreadyRunning = errors.New("automation is already running")
 
-var numberedFindingRe = regexp.MustCompile(`^\d+[.)]\s+\S`)
+var (
+	numberedFindingRe  = regexp.MustCompile(`^\d+[.)]\s+\S`)
+	findingHeadingRe   = regexp.MustCompile(`(?i)^#{1,6}\s+.*(?:hallazgo|finding|detalle de hallazgo|detailed finding)`)
+	anyHeadingRe       = regexp.MustCompile(`^#{1,6}\s+`)
+	findingMarkerRe    = regexp.MustCompile(`(?i)(?:^|\s|\*\*)(?:h-\d+\b|hallazgo\s*(?:#|n[°o]|\d)|finding\s*(?:#|\d))`)
+	criticalNegationRe = regexp.MustCompile(`(?i)\b(?:no\s+es\s+cr[ií]tic[oa]s?|no\s+cr[ií]tic[oa]s?|not\s+critical)\b`)
+	criticalFindingRe  = regexp.MustCompile(`(?i)\b(?:cr[ií]tic[oa]s?|critical|severidad\s+alta|high\s+severity|cve-\d{4}-\d+)\b`)
+)
 
 // SMTPConfig holds optional outbound email settings for automation reports.
 type SMTPConfig struct {
@@ -271,23 +278,65 @@ func snapshotTerms(snap engine.InfrastructureSnapshot) []string {
 }
 
 func countFindings(report string) int {
+	return len(reportFindingLines(report))
+}
+
+func countCriticalFindings(report string) int {
+	lines := reportFindingLines(report)
+	if len(lines) == 0 {
+		lines = []string{report}
+	}
 	count := 0
-	for _, line := range strings.Split(report, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "• ") || numberedFindingRe.MatchString(trimmed) {
+	for _, line := range lines {
+		if criticalFindingRe.MatchString(criticalNegationRe.ReplaceAllString(line, "")) {
 			count++
 		}
 	}
 	return count
 }
 
-func countCriticalFindings(report string) int {
-	lower := strings.ToLower(report)
-	count := 0
-	for _, kw := range []string{"crítico", "critico", "critical", "severidad alta", "high severity", "cve-"} {
-		count += strings.Count(lower, kw)
+func reportFindingLines(report string) []string {
+	lines := strings.Split(report, "\n")
+	var sectionFindings []string
+	inFindingsSection := false
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if anyHeadingRe.MatchString(trimmed) {
+			inFindingsSection = findingHeadingRe.MatchString(trimmed)
+			continue
+		}
+		if inFindingsSection && isListItem(trimmed) {
+			sectionFindings = append(sectionFindings, trimmed)
+		}
 	}
-	return count
+	if len(sectionFindings) > 0 {
+		return sectionFindings
+	}
+	var marked []string
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if isListItem(trimmed) && findingMarkerRe.MatchString(trimmed) {
+			marked = append(marked, trimmed)
+		}
+	}
+	if len(marked) > 0 {
+		return marked
+	}
+	var allListItems []string
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if isListItem(trimmed) {
+			allListItems = append(allListItems, trimmed)
+		}
+	}
+	return allListItems
+}
+
+func isListItem(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "• ") || numberedFindingRe.MatchString(trimmed)
 }
 
 func (s *Service) deliver(ctx context.Context, auto db.Automation, run db.AutomationRun) {

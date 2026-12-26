@@ -24,6 +24,13 @@ func TestCountFindingsIgnoresBlankAndNarrativeLines(t *testing.T) {
 	if got := countFindings(listReport); got != 3 {
 		t.Fatalf("expected 3 findings for bullet/numbered list, got %d", got)
 	}
+	sectionReport := "## 1. Resumen\n- Dato de contexto\n- Otro dato\n## 3. Detalle de hallazgos priorizados\n- H-01 (Medio): revisar app\n- H-02 (Medio): No es crítico, pero vigilar disco\n## 4. Auditoría\n- Evento normal\n"
+	if got := countFindings(sectionReport); got != 2 {
+		t.Fatalf("expected only findings section items, got %d", got)
+	}
+	if got := countCriticalFindings(sectionReport); got != 0 {
+		t.Fatalf("expected negated crítico not to count, got %d", got)
+	}
 }
 
 func TestRunDueClaimsAndCompletesScheduledRun(t *testing.T) {
